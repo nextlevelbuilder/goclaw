@@ -61,6 +61,7 @@ func parseJSONArray(data []byte) *ChatResponse {
 			Result  string          `json:"result,omitempty"`
 			Message json.RawMessage `json:"message,omitempty"`
 			Usage   *cliUsage       `json:"usage,omitempty"`
+			IsError bool            `json:"is_error,omitempty"`
 		}
 		if err := json.Unmarshal(raw, &ev); err != nil {
 			continue
@@ -69,7 +70,7 @@ func parseJSONArray(data []byte) *ChatResponse {
 		switch ev.Type {
 		case "result":
 			resultText = ev.Result
-			if ev.Subtype == "error" {
+			if ev.Subtype == "error" || ev.IsError {
 				finishReason = "error"
 			}
 			if ev.Usage != nil {
@@ -120,13 +121,39 @@ func parseSingleJSONResult(line []byte) *ChatResponse {
 		Content:      resp.Result,
 		FinishReason: "stop",
 	}
-	if resp.Subtype == "error" {
+	if resp.Subtype == "error" || resp.IsError {
 		cr.FinishReason = "error"
 	}
 	if resp.Usage != nil {
 		cr.Usage = usageFromCLI(resp.Usage)
 	}
 	return cr
+}
+
+// cliResultError returns the message of a failed "result" event in the CLI
+// output (JSON array or one object per line), or "" if there is none.
+func cliResultError(data []byte) string {
+	var events []json.RawMessage
+	if err := json.Unmarshal(bytes.TrimSpace(data), &events); err != nil {
+		for line := range bytes.SplitSeq(data, []byte("\n")) {
+			events = append(events, line)
+		}
+	}
+	for _, raw := range events {
+		var ev cliStreamEvent
+		if err := json.Unmarshal(raw, &ev); err != nil || ev.Type != "result" {
+			continue
+		}
+		if ev.Subtype != "error" && !ev.IsError {
+			continue
+		}
+		// Prefer ev.Error (result may be empty for usage/rate limit errors).
+		if ev.Error != "" {
+			return ev.Error
+		}
+		return ev.Result
+	}
+	return ""
 }
 
 // extractStreamContent extracts text and thinking from a stream message.
