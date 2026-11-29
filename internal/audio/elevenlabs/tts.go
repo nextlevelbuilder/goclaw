@@ -175,14 +175,11 @@ func (p *TTSProvider) Synthesize(ctx context.Context, text string, opts audio.TT
 	}, nil
 }
 
-// resolveELFloat reads a float param from params map via nested key, falling back to def.
+// resolveELFloat prefers flat agent overrides over nested provider settings.
 func resolveELFloat(params map[string]any, key string, def float64) float64 {
-	if params == nil {
-		return def
-	}
-	v, ok := audio.GetNested(params, key)
+	v, ok := params[key]
 	if !ok {
-		return def
+		v, _ = audio.GetNested(params, key)
 	}
 	switch n := v.(type) {
 	case float64:
