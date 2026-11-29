@@ -10,19 +10,29 @@ import (
 // parseJSONResponse parses the CLI JSON output into a ChatResponse.
 func parseJSONResponse(data []byte) (*ChatResponse, error) {
 	// Try parsing as JSON array first (CLI may output all events as a single array).
-	if resp := parseJSONArray(data); resp != nil {
-		return resp, nil
-	}
+	resp := parseJSONArray(data)
 
 	// Fallback: CLI may output one JSON object per line.
-	for line := range bytes.SplitSeq(data, []byte("\n")) {
-		line = bytes.TrimSpace(line)
-		if len(line) == 0 {
-			continue
+	if resp == nil {
+		for line := range bytes.SplitSeq(data, []byte("\n")) {
+			line = bytes.TrimSpace(line)
+			if len(line) == 0 {
+				continue
+			}
+			resp = parseSingleJSONResult(line)
+			if resp != nil {
+				break
+			}
 		}
-		if resp := parseSingleJSONResult(line); resp != nil {
-			return resp, nil
+	}
+	if resp != nil {
+		if resp.FinishReason == "error" && strings.TrimSpace(resp.Content) == "" {
+			if msg := strings.TrimSpace(cliResultError(data)); msg != "" {
+				return nil, fmt.Errorf("claude-cli: result error: %s", msg)
+			}
+			return nil, fmt.Errorf("claude-cli: result error (no message)")
 		}
+		return resp, nil
 	}
 
 	// Last resort: treat entire output as text response
@@ -94,11 +104,13 @@ func parseJSONArray(data []byte) *ChatResponse {
 
 	// Prefer "result" text, fall back to concatenated assistant text blocks
 	content := resultText
-	if content == "" {
-		content = assistantText.String()
-	}
-	if content == "" {
-		return nil
+	if finishReason != "error" {
+		if content == "" {
+			content = assistantText.String()
+		}
+		if content == "" {
+			return nil
+		}
 	}
 
 	return &ChatResponse{

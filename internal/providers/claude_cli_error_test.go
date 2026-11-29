@@ -49,3 +49,32 @@ func TestClaudeCLIChat_ExitErrorKeepsAPIMessage(t *testing.T) {
 		})
 	}
 }
+
+func TestClaudeCLIChat_EmptyFailedResult(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell script as the fake CLI")
+	}
+	const result = `{"type":"result","subtype":"success","is_error":true,"result":"","error":""}`
+	const assistant = `{"type":"assistant","message":{"content":[{"type":"text","text":"partial answer"}]}}`
+	for name, out := range map[string]string{
+		"object":               result,
+		"array":                "[" + result + "]",
+		"array with assistant": "[" + assistant + "," + result + "]",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			cli := filepath.Join(dir, "claude")
+			script := "#!/bin/sh\necho '" + out + "'\nexit 0\n"
+			if err := os.WriteFile(cli, []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			p := NewClaudeCLIProvider(cli, WithClaudeCLIWorkDir(dir))
+			resp, err := p.Chat(context.Background(), ChatRequest{
+				Messages: []Message{{Role: "user", Content: "hi"}},
+			})
+			if resp != nil || err == nil || err.Error() != "claude-cli: result error (no message)" {
+				t.Fatalf("Chat = (%+v, %v), want nil response and an explicit result error", resp, err)
+			}
+		})
+	}
+}
