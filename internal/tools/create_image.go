@@ -422,6 +422,12 @@ func (t *CreateImageTool) callProvider(ctx context.Context, cp credentialProvide
 	case "openrouter":
 		return t.callImageGenAPI(ctx, cp.APIKey(), cp.APIBase(), model, prompt, aspectRatio, params)
 	case "minimax":
+		if isMinimaxH3Image(model) {
+			if len(refImgs) > 0 {
+				return nil, nil, fmt.Errorf("%s requires a text-only prompt", model)
+			}
+			return callMinimaxH3Image(ctx, cp.APIKey(), cp.APIBase(), model, prompt, params)
+		}
 		return callMinimaxImageGen(ctx, cp.APIKey(), cp.APIBase(), model, prompt, params)
 	case "dashscope":
 		return callDashScopeImageGen(ctx, cp.APIKey(), cp.APIBase(), model, prompt, params)
