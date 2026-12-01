@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/nextlevelbuilder/goclaw/internal/bus"
@@ -42,6 +43,10 @@ const (
 	// not immediately push back on the reader (which would re-serialize the
 	// shards). The bus itself remains the real backpressure boundary.
 	outboundShardQueue = 256
+
+	// outboundShutdownSendTimeout bounds each channel.Send() during shutdown
+	// drain after the dispatcher context has been cancelled.
+	outboundShutdownSendTimeout = 15 * time.Second
 )
 
 // outboundShardCount resolves the dispatch worker count.
@@ -90,9 +95,28 @@ func (m *Manager) dispatchOutbound(ctx context.Context) {
 
 	slog.Info("outbound dispatcher started", "shards", shards)
 
+	forward := func(msg bus.OutboundMessage) {
+		if IsInternalChannel(msg.Channel) {
+			return
+		}
+		idx := outboundShardIndex(msg.Channel, msg.ChatID, shards)
+		queues[idx] <- msg
+	}
+
+	drainBus := func() {
+		for {
+			msg, ok := m.bus.TryConsumeOutbound()
+			if !ok {
+				return
+			}
+			forward(msg)
+		}
+	}
+
 	defer func() {
-		// Closing the queues drains whatever each shard already accepted, so a
-		// reply that made it out of the bus is not dropped on shutdown.
+		// Flush any messages already queued in the bus before closing shards,
+		// so replies published right around StopAll() are still delivered.
+		drainBus()
 		for _, q := range queues {
 			close(q)
 		}
@@ -119,6 +143,9 @@ func (m *Manager) dispatchOutbound(ctx context.Context) {
 		select {
 		case queues[idx] <- msg:
 		case <-ctx.Done():
+			// Re-try non-blocking / synchronous enqueue while shards are still alive;
+			// defer drainBus() will drain the rest of the bus afterwards.
+			queues[idx] <- msg
 			return
 		}
 	}
@@ -127,7 +154,17 @@ func (m *Manager) dispatchOutbound(ctx context.Context) {
 // dispatchShard delivers one shard's messages, strictly in order.
 func (m *Manager) dispatchShard(ctx context.Context, id int, q <-chan bus.OutboundMessage) {
 	for msg := range q {
-		m.deliverOutbound(ctx, msg)
+		sendCtx := ctx
+		var cancel context.CancelFunc
+		if ctx.Err() != nil {
+			// During graceful shutdown drain, dispatchCtx is cancelled to signal stop;
+			// give in-flight / drained deliveries a live bounded context so Send succeeds.
+			sendCtx, cancel = context.WithTimeout(context.WithoutCancel(ctx), outboundShutdownSendTimeout)
+		}
+		m.deliverOutbound(sendCtx, msg)
+		if cancel != nil {
+			cancel()
+		}
 	}
 	slog.Debug("outbound shard stopped", "shard", id)
 }

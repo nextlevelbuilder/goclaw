@@ -515,8 +515,11 @@ func processNormalMessage(
 		MaxConcurrent: maxConcurrent,
 	})
 
-	// Handle result asynchronously to not block the flush callback.
+	// Handle result asynchronously to not block the flush callback, and track via
+	// deps.BgWg so graceful shutdown waits for outbound reply delivery to enqueue.
+	deps.BgWg.Add(1)
 	go func(agentKey, channel, chatID, session, rID, peerKind, inboundContent string, meta map[string]string, blockReplyEnabled bool, chatBehavior channels.ResolvedChatBehavior, streaming bool, ptd *tools.PendingTeamDispatch, tenantID, agentUUID uuid.UUID, agentOtherConfig []byte) {
+		defer deps.BgWg.Done()
 		outcome := <-outCh
 
 		// Release team create lock — tasks already visible in DB, other goroutines can list.
@@ -540,10 +543,11 @@ func processNormalMessage(
 		}
 
 		if outcome.Err != nil {
-			// Don't send error for cancelled runs (/stop command) —
+			// Don't send error for cancelled runs (/stop command) or requests
+			// rejected because the gateway started draining during shutdown —
 			// publish empty outbound to clean up thinking/typing indicators.
-			if errors.Is(outcome.Err, context.Canceled) {
-				slog.Info("inbound: run cancelled", "channel", channel, "session", session)
+			if errors.Is(outcome.Err, context.Canceled) || errors.Is(outcome.Err, scheduler.ErrGatewayDraining) {
+				slog.Info("inbound: run skipped or cancelled", "channel", channel, "session", session, "reason", outcome.Err)
 				deps.MsgBus.PublishOutbound(bus.OutboundMessage{
 					Channel:  channel,
 					ChatID:   chatID,

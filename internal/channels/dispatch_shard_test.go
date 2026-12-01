@@ -314,3 +314,91 @@ func isUnderTempDir(path string) bool {
 	rel, err := filepath.Rel(os.TempDir(), path)
 	return err == nil && !filepath.IsAbs(rel) && rel != ".." && len(rel) > 0 && rel[0] != '.'
 }
+
+type shutdownAwareChannel struct {
+	BaseChannel
+	mu            sync.Mutex
+	stopped       bool
+	delivered     []bus.OutboundMessage
+	sendErr       error
+	ctxErrAtSend  error
+	stopBeforeEnd bool
+}
+
+func (s *shutdownAwareChannel) Type() string                  { return TypeTelegram }
+func (s *shutdownAwareChannel) Start(_ context.Context) error { return nil }
+func (s *shutdownAwareChannel) IsRunning() bool               { return true }
+func (s *shutdownAwareChannel) IsAllowed(_ string) bool       { return true }
+
+func (s *shutdownAwareChannel) Stop(_ context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.stopped = true
+	return nil
+}
+
+func (s *shutdownAwareChannel) Send(ctx context.Context, msg bus.OutboundMessage) error {
+	time.Sleep(15 * time.Millisecond)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stopped {
+		s.stopBeforeEnd = true
+	}
+	if ctx.Err() != nil {
+		s.ctxErrAtSend = ctx.Err()
+		return ctx.Err()
+	}
+	s.delivered = append(s.delivered, msg)
+	return nil
+}
+
+func TestManagerStopAll_DrainsBufferedOutboundBeforeStoppingChannels(t *testing.T) {
+	t.Parallel()
+
+	mb := bus.New()
+	mgr := NewManager(mb)
+	ch := &shutdownAwareChannel{BaseChannel: BaseChannel{name: "tg"}}
+	mgr.RegisterChannel("tg", ch)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := mgr.StartAll(ctx); err != nil {
+		t.Fatalf("StartAll: %v", err)
+	}
+
+	// Queue outbound reply + attachment and call StopAll immediately before the
+	// background dispatcher loop can guarantee draining everything.
+	mb.PublishOutbound(bus.OutboundMessage{
+		Channel: "tg",
+		ChatID:  "chat-1",
+		Content: "final reply",
+		Media:   []bus.MediaAttachment{{URL: "/workspace/chart.png", ContentType: "image/png"}},
+	})
+	mb.PublishOutbound(bus.OutboundMessage{
+		Channel: "tg",
+		ChatID:  "chat-2",
+		Content: "second reply",
+	})
+
+	if err := mgr.StopAll(context.Background()); err != nil {
+		t.Fatalf("StopAll: %v", err)
+	}
+
+	ch.mu.Lock()
+	defer ch.mu.Unlock()
+	if !ch.stopped {
+		t.Fatal("channel.Stop was not called")
+	}
+	if ch.stopBeforeEnd {
+		t.Fatal("channel.Stop ran before Send finished")
+	}
+	if ch.ctxErrAtSend != nil {
+		t.Fatalf("Send saw cancelled context during shutdown drain: %v", ch.ctxErrAtSend)
+	}
+	if len(ch.delivered) != 2 {
+		t.Fatalf("delivered %d messages, want 2: %+v", len(ch.delivered), ch.delivered)
+	}
+	if len(ch.delivered[0].Media) != 1 && len(ch.delivered[1].Media) != 1 {
+		t.Fatalf("expected media attachment to be delivered: %+v", ch.delivered)
+	}
+}

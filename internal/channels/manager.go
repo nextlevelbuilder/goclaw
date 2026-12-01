@@ -85,6 +85,7 @@ type Manager struct {
 
 type asyncTask struct {
 	cancel context.CancelFunc
+	done   chan struct{}
 }
 
 // NewManager creates a new channel manager.
@@ -106,8 +107,12 @@ func (m *Manager) StartAll(ctx context.Context) error {
 
 	// Always start the outbound dispatcher — channels may be added later via Reload().
 	dispatchCtx, cancel := context.WithCancel(ctx)
-	m.dispatchTask = &asyncTask{cancel: cancel}
-	go m.dispatchOutbound(dispatchCtx)
+	done := make(chan struct{})
+	m.dispatchTask = &asyncTask{cancel: cancel, done: done}
+	go func() {
+		defer close(done)
+		m.dispatchOutbound(dispatchCtx)
+	}()
 
 	if len(m.channels) == 0 {
 		slog.Warn("no channels enabled")
@@ -137,14 +142,27 @@ func (m *Manager) StartAll(ctx context.Context) error {
 // StopAll gracefully stops all channels and the outbound dispatch loop.
 func (m *Manager) StopAll(ctx context.Context) error {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-
 	slog.Info("stopping all channels")
+	task := m.dispatchTask
+	m.dispatchTask = nil
+	m.mu.Unlock()
 
-	if m.dispatchTask != nil {
-		m.dispatchTask.cancel()
-		m.dispatchTask = nil
+	// Wait for the outbound dispatcher to drain already-queued bus messages and
+	// finish in-flight Send() calls BEFORE stopping channels so queued replies
+	// are not dropped on shutdown. Mutex must not be held here because
+	// deliverOutbound acquires m.mu.RLock().
+	if task != nil {
+		task.cancel()
+		if task.done != nil {
+			select {
+			case <-task.done:
+			case <-ctx.Done():
+			}
+		}
 	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
 	for name, channel := range m.channels {
 		slog.Info("stopping channel", "channel", name)
