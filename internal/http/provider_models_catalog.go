@@ -34,6 +34,8 @@ func minimaxModels() []ModelInfo {
 		}},
 		{ID: "MiniMax-M3", Name: "MiniMax M3"},
 		// Image generation
+		{ID: "MiniMax-H3-Image", Name: "MiniMax H3 Image"},
+		{ID: "MiniMax-H3-Image-Highspeed", Name: "MiniMax H3 Image Highspeed"},
 		{ID: "image-01", Name: "Image 01"},
 		// Video generation
 		{ID: "MiniMax-Hailuo-2.3", Name: "Hailuo Video 2.3"},
