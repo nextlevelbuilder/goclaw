@@ -45,9 +45,13 @@ const (
 	outboundShardQueue = 256
 
 	// outboundShutdownSendTimeout bounds each channel.Send() during shutdown
-	// drain after the dispatcher context has been cancelled.
+	// drain after drain or dispatcher cancellation begins.
 	outboundShutdownSendTimeout = 15 * time.Second
 )
+
+// outboundDrainEnqueueTimeout bounds pushing buffered bus replies into a full
+// shard queue during shutdown so a hung shard never blocks termination.
+var outboundDrainEnqueueTimeout = 2 * time.Second
 
 // outboundShardCount resolves the dispatch worker count.
 //
@@ -80,6 +84,10 @@ func outboundShardIndex(channel, chatID string, shards int) int {
 // dispatchOutbound consumes outbound messages from the bus and fans them out to
 // per-conversation shard workers. Internal channels are silently skipped.
 func (m *Manager) dispatchOutbound(ctx context.Context) {
+	m.dispatchOutboundWithDrain(ctx, nil)
+}
+
+func (m *Manager) dispatchOutboundWithDrain(ctx context.Context, drain <-chan struct{}) {
 	shards := outboundShardCount()
 
 	queues := make([]chan bus.OutboundMessage, shards)
@@ -89,18 +97,55 @@ func (m *Manager) dispatchOutbound(ctx context.Context) {
 		wg.Add(1)
 		go func(id int, q <-chan bus.OutboundMessage) {
 			defer wg.Done()
-			m.dispatchShard(ctx, id, q)
+			m.dispatchShard(ctx, drain, id, q)
 		}(i, queues[i])
 	}
 
 	slog.Info("outbound dispatcher started", "shards", shards)
 
-	forward := func(msg bus.OutboundMessage) {
+	// Wake SubscribeOutbound promptly when drain closes without cancelling ctx,
+	// keeping any already-running channel.Send context alive during drain.
+	pollCtx, pollCancel := context.WithCancel(ctx)
+	stopWatch := make(chan struct{})
+	if drain != nil {
+		go func() {
+			select {
+			case <-drain:
+				pollCancel()
+			case <-stopWatch:
+			}
+		}()
+	}
+
+	stuckShards := make([]bool, shards)
+	enqueueDraining := func(msg bus.OutboundMessage) {
 		if IsInternalChannel(msg.Channel) {
 			return
 		}
 		idx := outboundShardIndex(msg.Channel, msg.ChatID, shards)
-		queues[idx] <- msg
+		if stuckShards[idx] {
+			slog.Warn("outbound drain: dropping queued message for full shard",
+				"channel", msg.Channel, "chat_id", msg.ChatID, "shard", idx)
+			return
+		}
+		select {
+		case queues[idx] <- msg:
+			return
+		default:
+		}
+		timer := time.NewTimer(outboundDrainEnqueueTimeout)
+		defer timer.Stop()
+		select {
+		case queues[idx] <- msg:
+		case <-ctx.Done():
+			stuckShards[idx] = true
+			slog.Warn("outbound drain: cancelled before shard accepted queued message",
+				"channel", msg.Channel, "chat_id", msg.ChatID, "shard", idx)
+		case <-timer.C:
+			stuckShards[idx] = true
+			slog.Warn("outbound drain: shard queue full, dropping queued message",
+				"channel", msg.Channel, "chat_id", msg.ChatID, "shard", idx)
+		}
 	}
 
 	drainBus := func() {
@@ -109,11 +154,13 @@ func (m *Manager) dispatchOutbound(ctx context.Context) {
 			if !ok {
 				return
 			}
-			forward(msg)
+			enqueueDraining(msg)
 		}
 	}
 
 	defer func() {
+		close(stopWatch)
+		pollCancel()
 		// Flush any messages already queued in the bus before closing shards,
 		// so replies published right around StopAll() are still delivered.
 		drainBus()
@@ -126,12 +173,12 @@ func (m *Manager) dispatchOutbound(ctx context.Context) {
 
 	for {
 		select {
-		case <-ctx.Done():
+		case <-pollCtx.Done():
 			return
 		default:
 		}
 
-		msg, ok := m.bus.SubscribeOutbound(ctx)
+		msg, ok := m.bus.SubscribeOutbound(pollCtx)
 		if !ok {
 			return
 		}
@@ -142,23 +189,30 @@ func (m *Manager) dispatchOutbound(ctx context.Context) {
 		idx := outboundShardIndex(msg.Channel, msg.ChatID, shards)
 		select {
 		case queues[idx] <- msg:
-		case <-ctx.Done():
-			// Re-try non-blocking / synchronous enqueue while shards are still alive;
-			// defer drainBus() will drain the rest of the bus afterwards.
-			queues[idx] <- msg
+		case <-pollCtx.Done():
+			enqueueDraining(msg)
 			return
 		}
 	}
 }
 
 // dispatchShard delivers one shard's messages, strictly in order.
-func (m *Manager) dispatchShard(ctx context.Context, id int, q <-chan bus.OutboundMessage) {
+func (m *Manager) dispatchShard(ctx context.Context, drain <-chan struct{}, id int, q <-chan bus.OutboundMessage) {
 	for msg := range q {
+		draining := ctx.Err() != nil
+		if !draining && drain != nil {
+			select {
+			case <-drain:
+				draining = true
+			default:
+			}
+		}
 		sendCtx := ctx
 		var cancel context.CancelFunc
-		if ctx.Err() != nil {
-			// During graceful shutdown drain, dispatchCtx is cancelled to signal stop;
-			// give in-flight / drained deliveries a live bounded context so Send succeeds.
+		if draining {
+			// Bound newly started drained sends while keeping them independent of
+			// any caller cancellation only once ctx is gone (without abandoning
+			// already in-flight sends started before drain).
 			sendCtx, cancel = context.WithTimeout(context.WithoutCancel(ctx), outboundShutdownSendTimeout)
 		}
 		m.deliverOutbound(sendCtx, msg)

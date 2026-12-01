@@ -85,6 +85,7 @@ type Manager struct {
 
 type asyncTask struct {
 	cancel context.CancelFunc
+	drain  chan struct{}
 	done   chan struct{}
 }
 
@@ -107,11 +108,12 @@ func (m *Manager) StartAll(ctx context.Context) error {
 
 	// Always start the outbound dispatcher — channels may be added later via Reload().
 	dispatchCtx, cancel := context.WithCancel(ctx)
+	drain := make(chan struct{})
 	done := make(chan struct{})
-	m.dispatchTask = &asyncTask{cancel: cancel, done: done}
+	m.dispatchTask = &asyncTask{cancel: cancel, drain: drain, done: done}
 	go func() {
 		defer close(done)
-		m.dispatchOutbound(dispatchCtx)
+		m.dispatchOutboundWithDrain(dispatchCtx, drain)
 	}()
 
 	if len(m.channels) == 0 {
@@ -147,18 +149,31 @@ func (m *Manager) StopAll(ctx context.Context) error {
 	m.dispatchTask = nil
 	m.mu.Unlock()
 
-	// Wait for the outbound dispatcher to drain already-queued bus messages and
-	// finish in-flight Send() calls BEFORE stopping channels so queued replies
-	// are not dropped on shutdown. Mutex must not be held here because
-	// deliverOutbound acquires m.mu.RLock().
+	// Signal drain first WITHOUT cancelling dispatchCtx yet, so an in-flight
+	// channel.Send keeps its live context while already-queued bus messages are
+	// flushed to shards. Escalate to cancel only if drain exceeds its budget or
+	// the caller cancels ctx. Mutex must not be held here because deliverOutbound
+	// acquires m.mu.RLock().
 	if task != nil {
-		task.cancel()
+		if task.drain != nil {
+			close(task.drain)
+		} else {
+			task.cancel()
+		}
 		if task.done != nil {
+			timer := time.NewTimer(outboundShutdownSendTimeout + 5*time.Second)
+			defer timer.Stop()
 			select {
 			case <-task.done:
+			case <-timer.C:
+				slog.Warn("outbound dispatcher drain timed out; cancelling in-flight sends")
+				task.cancel()
+				<-task.done
 			case <-ctx.Done():
+				task.cancel()
 			}
 		}
+		task.cancel()
 	}
 
 	m.mu.Lock()

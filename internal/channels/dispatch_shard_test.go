@@ -398,7 +398,162 @@ func TestManagerStopAll_DrainsBufferedOutboundBeforeStoppingChannels(t *testing.
 	if len(ch.delivered) != 2 {
 		t.Fatalf("delivered %d messages, want 2: %+v", len(ch.delivered), ch.delivered)
 	}
-	if len(ch.delivered[0].Media) != 1 && len(ch.delivered[1].Media) != 1 {
+	hasMedia := len(ch.delivered[0].Media) == 1 || len(ch.delivered[1].Media) == 1
+	if !hasMedia {
 		t.Fatalf("expected media attachment to be delivered: %+v", ch.delivered)
+	}
+}
+
+type blockingInFlightChannel struct {
+	BaseChannel
+	started   chan struct{}
+	release   chan struct{}
+	onceStart sync.Once
+	mu        sync.Mutex
+	ctxErr    error
+	delivered []bus.OutboundMessage
+}
+
+func (b *blockingInFlightChannel) Type() string                  { return TypeTelegram }
+func (b *blockingInFlightChannel) Start(_ context.Context) error { return nil }
+func (b *blockingInFlightChannel) Stop(_ context.Context) error  { return nil }
+func (b *blockingInFlightChannel) IsRunning() bool               { return true }
+func (b *blockingInFlightChannel) IsAllowed(_ string) bool       { return true }
+
+func (b *blockingInFlightChannel) Send(ctx context.Context, msg bus.OutboundMessage) error {
+	b.onceStart.Do(func() { close(b.started) })
+	select {
+	case <-b.release:
+	case <-ctx.Done():
+		b.mu.Lock()
+		b.ctxErr = ctx.Err()
+		b.mu.Unlock()
+		return ctx.Err()
+	}
+	b.mu.Lock()
+	b.delivered = append(b.delivered, msg)
+	b.mu.Unlock()
+	return nil
+}
+
+// An in-flight Send already started when StopAll runs must keep a live context
+// until it finishes (not get cancelled immediately by StopAll).
+func TestManagerStopAll_InFlightSendKeepsLiveContext(t *testing.T) {
+	t.Parallel()
+
+	mb := bus.New()
+	mgr := NewManager(mb)
+	ch := &blockingInFlightChannel{
+		BaseChannel: BaseChannel{name: "tg"},
+		started:     make(chan struct{}),
+		release:     make(chan struct{}),
+	}
+	mgr.RegisterChannel("tg", ch)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := mgr.StartAll(ctx); err != nil {
+		t.Fatalf("StartAll: %v", err)
+	}
+
+	mb.PublishOutbound(bus.OutboundMessage{Channel: "tg", ChatID: "chat-inflight", Content: "media"})
+	select {
+	case <-ch.started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("in-flight Send did not start")
+	}
+
+	stopDone := make(chan error, 1)
+	go func() {
+		stopDone <- mgr.StopAll(context.Background())
+	}()
+
+	// Give StopAll time to initiate drain; in-flight Send context must still be live.
+	time.Sleep(40 * time.Millisecond)
+	close(ch.release)
+
+	select {
+	case err := <-stopDone:
+		if err != nil {
+			t.Fatalf("StopAll: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("StopAll blocked after releasing in-flight Send")
+	}
+
+	ch.mu.Lock()
+	defer ch.mu.Unlock()
+	if ch.ctxErr != nil {
+		t.Fatalf("in-flight Send context was cancelled during StopAll drain: %v", ch.ctxErr)
+	}
+	if len(ch.delivered) != 1 || ch.delivered[0].Content != "media" {
+		t.Fatalf("unexpected delivered messages: %+v", ch.delivered)
+	}
+}
+
+// A shard backed up past its 256-slot queue behind a stalled Send must not
+// deadlock StopAll permanently during drain.
+func TestManagerStopAll_FullShardQueueDoesNotDeadlockShutdown(t *testing.T) {
+	origTimeout := outboundDrainEnqueueTimeout
+	outboundDrainEnqueueTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { outboundDrainEnqueueTimeout = origTimeout })
+
+	mb := bus.New()
+	mgr := NewManager(mb)
+	ch := &blockingInFlightChannel{
+		BaseChannel: BaseChannel{name: "tg"},
+		started:     make(chan struct{}),
+		release:     make(chan struct{}),
+	}
+	mgr.RegisterChannel("tg", ch)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := mgr.StartAll(ctx); err != nil {
+		t.Fatalf("StartAll: %v", err)
+	}
+
+	// First message stalls Send() on the shard worker.
+	mb.PublishOutbound(bus.OutboundMessage{Channel: "tg", ChatID: "stuck-chat", Content: "first"})
+	select {
+	case <-ch.started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("first Send did not start")
+	}
+
+	// Fill the 256-slot shard queue plus bus buffer so drainBus hits a full
+	// shard queue while the worker is still stalled on "first".
+	for i := range outboundShardQueue + 128 {
+		if !mb.TryPublishOutbound(bus.OutboundMessage{
+			Channel: "tg",
+			ChatID:  "stuck-chat",
+			Content: fmt.Sprintf("overflow-%d", i),
+		}) {
+			time.Sleep(time.Millisecond)
+			_ = mb.TryPublishOutbound(bus.OutboundMessage{
+				Channel: "tg",
+				ChatID:  "stuck-chat",
+				Content: fmt.Sprintf("overflow-retry-%d", i),
+			})
+		}
+	}
+
+	stopDone := make(chan error, 1)
+	go func() {
+		stopDone <- mgr.StopAll(context.Background())
+	}()
+
+	// Release the stalled first Send shortly after drain starts overflowing;
+	// drain must complete cleanly in bounded time without deadlocking on queue send.
+	time.Sleep(150 * time.Millisecond)
+	close(ch.release)
+
+	select {
+	case err := <-stopDone:
+		if err != nil {
+			t.Fatalf("StopAll: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("StopAll deadlocked on full shard queue")
 	}
 }

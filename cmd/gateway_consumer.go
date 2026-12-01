@@ -100,13 +100,14 @@ func consumeInboundMessages(ctx context.Context, inboundCtx context.Context, msg
 			processNormalMessage(ctx, msg, deps)
 		},
 	)
-	defer debouncer.Stop()
 
 	slog.Info("inbound debounce configured", "global_debounce_ms", cfg.Gateway.InboundDebounceMs, "agent_override", true)
 
-	// Track background goroutines (subagent announces, teammate messages)
-	// so shutdown can wait for in-flight work to complete.
+	// Stop the debouncer BEFORE waiting on deps.BgWg: debouncer.Stop() flushes
+	// any buffered batches synchronously into processNormalMessage -> BgWg.Add(1),
+	// so Wait must run strictly after Stop finishes.
 	defer func() {
+		debouncer.Stop()
 		deps.BgWg.Wait()
 		slog.Info("inbound consumer: all background goroutines drained")
 	}()

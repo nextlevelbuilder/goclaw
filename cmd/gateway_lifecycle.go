@@ -413,10 +413,14 @@ func (d *gatewayDeps) runLifecycle(
 			},
 			stopInboundAndWait: func() {
 				inboundCancel()
+				const inboundDrainTimeout = 15 * time.Second
+				timer := time.NewTimer(inboundDrainTimeout)
+				defer timer.Stop()
 				select {
 				case <-consumerDone:
-				case <-time.After(10 * time.Second):
-					slog.Warn("gateway: timed out waiting for inbound consumer delivery goroutines")
+				case <-timer.C:
+					slog.Warn("gateway: timed out waiting for inbound consumer delivery goroutines",
+						"timeout", inboundDrainTimeout)
 				}
 			},
 			stopChannels: func() {
