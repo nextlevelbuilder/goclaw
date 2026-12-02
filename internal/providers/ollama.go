@@ -2,6 +2,7 @@ package providers
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -256,6 +257,18 @@ func (p *OllamaProvider) buildRequest(ctx context.Context, req ChatRequest, stre
 			Role:       m.Role,
 			Content:    m.Content,
 			ToolCallID: m.ToolCallID,
+		}
+		// Native /api/chat takes raw image bytes; URL-only images are not supported.
+		for _, img := range m.Images {
+			if img.Data == "" {
+				continue
+			}
+			data, err := base64.StdEncoding.DecodeString(img.Data)
+			if err != nil {
+				slog.Warn("ollama: skipping image with invalid base64 data", "mime_type", img.MimeType, "error", err)
+				continue
+			}
+			msg.Images = append(msg.Images, ollamaapi.ImageData(data))
 		}
 		// Map outgoing tool calls on assistant messages.
 		for _, tc := range m.ToolCalls {

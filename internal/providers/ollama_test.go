@@ -2,6 +2,7 @@ package providers
 
 import (
 	"context"
+	"encoding/base64"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -25,6 +26,25 @@ func TestOllamaBuildRequest_ThinkDefaultsToFalse(t *testing.T) {
 	value, ok := ollamaReq.Think.Value.(bool)
 	require.True(t, ok, "expected Think.Value to be a bool")
 	assert.False(t, value)
+}
+
+// TestOllamaBuildRequest_ForwardsImages verifies that base64 image
+// attachments on user messages reach the native Ollama request as raw bytes.
+func TestOllamaBuildRequest_ForwardsImages(t *testing.T) {
+	p := NewOllamaProvider("ollama", "http://localhost:11434", "llava", nil, nil)
+	req := ChatRequest{Messages: []Message{{
+		Role:    "user",
+		Content: "what is in this picture?",
+		Images: []ImageContent{
+			{MimeType: "image/png", Data: base64.StdEncoding.EncodeToString([]byte("png-bytes"))},
+			{MimeType: "image/png", Data: "!!not-base64!!"},
+		},
+	}}}
+	ollamaReq := p.buildRequest(context.Background(), req, false)
+
+	require.Len(t, ollamaReq.Messages, 1)
+	require.Len(t, ollamaReq.Messages[0].Images, 1)
+	assert.Equal(t, []byte("png-bytes"), []byte(ollamaReq.Messages[0].Images[0]))
 }
 
 // TestOllamaBuildRequest_ThinkOverride verifies that WithThinkingEnabled
