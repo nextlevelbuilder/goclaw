@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -72,21 +73,28 @@ type RunContext struct {
 // Manager manages all registered channels, handling their lifecycle
 // and routing outbound messages to the correct channel.
 type Manager struct {
-	channels         map[string]Channel
-	health           map[string]ChannelHealth
-	bus              *bus.MessageBus
-	runs             sync.Map // runID string → *RunContext
-	mediaClaims      sync.Map // temp media path → struct{}, in-flight dispatch claims
-	dispatchTask     *asyncTask
-	mu               sync.RWMutex
-	contactCollector *store.ContactCollector
-	systemMessages   *systemmessages.Resolver
+	channels            map[string]Channel
+	health              map[string]ChannelHealth
+	bus                 *bus.MessageBus
+	runs                sync.Map // runID string → *RunContext
+	mediaClaims         sync.Map // temp media path → struct{}, in-flight dispatch claims
+	dispatchTask        *asyncTask
+	drainEnqueueTimeout time.Duration // overrides defaultOutboundDrainEnqueueTimeout when > 0
+	mu                  sync.RWMutex
+	contactCollector    *store.ContactCollector
+	systemMessages      *systemmessages.Resolver
 }
 
 type asyncTask struct {
 	cancel context.CancelFunc
 	drain  chan struct{}
 	done   chan struct{}
+	stats  *drainStats
+}
+
+type drainStats struct {
+	activeSends atomic.Int64
+	dropped     atomic.Int64
 }
 
 // NewManager creates a new channel manager.
@@ -110,10 +118,11 @@ func (m *Manager) StartAll(ctx context.Context) error {
 	dispatchCtx, cancel := context.WithCancel(ctx)
 	drain := make(chan struct{})
 	done := make(chan struct{})
-	m.dispatchTask = &asyncTask{cancel: cancel, drain: drain, done: done}
+	stats := &drainStats{}
+	m.dispatchTask = &asyncTask{cancel: cancel, drain: drain, done: done, stats: stats}
 	go func() {
 		defer close(done)
-		m.dispatchOutboundWithDrain(dispatchCtx, drain)
+		m.dispatchOutboundWithDrain(dispatchCtx, drain, stats)
 	}()
 
 	if len(m.channels) == 0 {
@@ -165,8 +174,18 @@ func (m *Manager) StopAll(ctx context.Context) error {
 			defer timer.Stop()
 			select {
 			case <-task.done:
+				if task.stats != nil {
+					slog.Info("outbound dispatcher drain completed",
+						"dropped", task.stats.dropped.Load())
+				}
 			case <-timer.C:
-				slog.Warn("outbound dispatcher drain timed out; cancelling in-flight sends")
+				var queuesRemaining, dropped int64
+				if task.stats != nil {
+					queuesRemaining = task.stats.activeSends.Load()
+					dropped = task.stats.dropped.Load()
+				}
+				slog.Warn("outbound dispatcher drain timed out; cancelling in-flight sends",
+					"queues_remaining", queuesRemaining, "dropped", dropped)
 				task.cancel()
 				<-task.done
 			case <-ctx.Done():

@@ -47,11 +47,11 @@ const (
 	// outboundShutdownSendTimeout bounds each channel.Send() during shutdown
 	// drain after drain or dispatcher cancellation begins.
 	outboundShutdownSendTimeout = 15 * time.Second
-)
 
-// outboundDrainEnqueueTimeout bounds pushing buffered bus replies into a full
-// shard queue during shutdown so a hung shard never blocks termination.
-var outboundDrainEnqueueTimeout = 2 * time.Second
+	// defaultOutboundDrainEnqueueTimeout bounds pushing buffered bus replies
+	// into a full shard queue during shutdown so a hung shard never blocks termination.
+	defaultOutboundDrainEnqueueTimeout = 2 * time.Second
+)
 
 // outboundShardCount resolves the dispatch worker count.
 //
@@ -84,11 +84,15 @@ func outboundShardIndex(channel, chatID string, shards int) int {
 // dispatchOutbound consumes outbound messages from the bus and fans them out to
 // per-conversation shard workers. Internal channels are silently skipped.
 func (m *Manager) dispatchOutbound(ctx context.Context) {
-	m.dispatchOutboundWithDrain(ctx, nil)
+	m.dispatchOutboundWithDrain(ctx, nil, nil)
 }
 
-func (m *Manager) dispatchOutboundWithDrain(ctx context.Context, drain <-chan struct{}) {
+func (m *Manager) dispatchOutboundWithDrain(ctx context.Context, drain <-chan struct{}, stats *drainStats) {
 	shards := outboundShardCount()
+	enqueueTimeout := m.drainEnqueueTimeout
+	if enqueueTimeout <= 0 {
+		enqueueTimeout = defaultOutboundDrainEnqueueTimeout
+	}
 
 	queues := make([]chan bus.OutboundMessage, shards)
 	var wg sync.WaitGroup
@@ -97,7 +101,7 @@ func (m *Manager) dispatchOutboundWithDrain(ctx context.Context, drain <-chan st
 		wg.Add(1)
 		go func(id int, q <-chan bus.OutboundMessage) {
 			defer wg.Done()
-			m.dispatchShard(ctx, drain, id, q)
+			m.dispatchShard(ctx, drain, id, q, stats)
 		}(i, queues[i])
 	}
 
@@ -123,26 +127,37 @@ func (m *Manager) dispatchOutboundWithDrain(ctx context.Context, drain <-chan st
 			return
 		}
 		idx := outboundShardIndex(msg.Channel, msg.ChatID, shards)
-		if stuckShards[idx] {
-			slog.Warn("outbound drain: dropping queued message for full shard",
-				"channel", msg.Channel, "chat_id", msg.ChatID, "shard", idx)
-			return
-		}
+		// Always try non-blocking delivery first even if the shard previously
+		// hit backpressure, so replies fit as soon as the shard catches up.
 		select {
 		case queues[idx] <- msg:
 			return
 		default:
 		}
-		timer := time.NewTimer(outboundDrainEnqueueTimeout)
+		if stuckShards[idx] {
+			if stats != nil {
+				stats.dropped.Add(1)
+			}
+			slog.Warn("outbound drain: dropping queued message for full shard",
+				"channel", msg.Channel, "chat_id", msg.ChatID, "shard", idx)
+			return
+		}
+		timer := time.NewTimer(enqueueTimeout)
 		defer timer.Stop()
 		select {
 		case queues[idx] <- msg:
 		case <-ctx.Done():
 			stuckShards[idx] = true
+			if stats != nil {
+				stats.dropped.Add(1)
+			}
 			slog.Warn("outbound drain: cancelled before shard accepted queued message",
 				"channel", msg.Channel, "chat_id", msg.ChatID, "shard", idx)
 		case <-timer.C:
 			stuckShards[idx] = true
+			if stats != nil {
+				stats.dropped.Add(1)
+			}
 			slog.Warn("outbound drain: shard queue full, dropping queued message",
 				"channel", msg.Channel, "chat_id", msg.ChatID, "shard", idx)
 		}
@@ -197,7 +212,7 @@ func (m *Manager) dispatchOutboundWithDrain(ctx context.Context, drain <-chan st
 }
 
 // dispatchShard delivers one shard's messages, strictly in order.
-func (m *Manager) dispatchShard(ctx context.Context, drain <-chan struct{}, id int, q <-chan bus.OutboundMessage) {
+func (m *Manager) dispatchShard(ctx context.Context, drain <-chan struct{}, id int, q <-chan bus.OutboundMessage, stats *drainStats) {
 	for msg := range q {
 		draining := ctx.Err() != nil
 		if !draining && drain != nil {
@@ -215,7 +230,13 @@ func (m *Manager) dispatchShard(ctx context.Context, drain <-chan struct{}, id i
 			// already in-flight sends started before drain).
 			sendCtx, cancel = context.WithTimeout(context.WithoutCancel(ctx), outboundShutdownSendTimeout)
 		}
+		if stats != nil {
+			stats.activeSends.Add(1)
+		}
 		m.deliverOutbound(sendCtx, msg)
+		if stats != nil {
+			stats.activeSends.Add(-1)
+		}
 		if cancel != nil {
 			cancel()
 		}

@@ -494,12 +494,11 @@ func TestManagerStopAll_InFlightSendKeepsLiveContext(t *testing.T) {
 // A shard backed up past its 256-slot queue behind a stalled Send must not
 // deadlock StopAll permanently during drain.
 func TestManagerStopAll_FullShardQueueDoesNotDeadlockShutdown(t *testing.T) {
-	origTimeout := outboundDrainEnqueueTimeout
-	outboundDrainEnqueueTimeout = 50 * time.Millisecond
-	t.Cleanup(func() { outboundDrainEnqueueTimeout = origTimeout })
+	t.Parallel()
 
 	mb := bus.New()
 	mgr := NewManager(mb)
+	mgr.drainEnqueueTimeout = 50 * time.Millisecond
 	ch := &blockingInFlightChannel{
 		BaseChannel: BaseChannel{name: "tg"},
 		started:     make(chan struct{}),
