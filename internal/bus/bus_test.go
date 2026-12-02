@@ -97,6 +97,14 @@ func TestTryPublishOutbound_BufferFull(t *testing.T) {
 	if mb.TryPublishOutbound(OutboundMessage{Content: "2"}) {
 		t.Fatal("second message should fail (buffer full)")
 	}
+
+	got, ok := mb.TryConsumeOutbound()
+	if !ok || got.Content != "1" {
+		t.Fatalf("TryConsumeOutbound() = (%+v, %v), want Content=\"1\", true", got, ok)
+	}
+	if _, ok := mb.TryConsumeOutbound(); ok {
+		t.Fatal("TryConsumeOutbound() on empty buffer should return false")
+	}
 }
 
 // --- Broadcast delivery ---

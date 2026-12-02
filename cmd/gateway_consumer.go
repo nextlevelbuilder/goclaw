@@ -28,7 +28,7 @@ import (
 // and routes them through the scheduler/agent loop, then publishes the response back.
 // Also handles subagent announcements: routes them through the parent agent's session
 // (matching TS subagent-announce.ts pattern) so the agent can reformulate for the user.
-func consumeInboundMessages(ctx context.Context, msgBus *bus.MessageBus, agents *agent.Router, cfg *config.Config, sched *scheduler.Scheduler, channelMgr *channels.Manager, teamStore store.TeamStore, agentLinkStore store.AgentLinkStore, quotaChecker *channels.QuotaChecker, sessStore store.SessionStore, agentStore store.AgentStore, contactCollector *store.ContactCollector, postTurn tools.PostTurnProcessor, subagentMgr *tools.SubagentManager, usageCapSvc *usagecaps.Service, providerReg *providers.Registry, teamWorkEmbedder memory.EmbeddingProvider) {
+func consumeInboundMessages(ctx context.Context, inboundCtx context.Context, msgBus *bus.MessageBus, agents *agent.Router, cfg *config.Config, sched *scheduler.Scheduler, channelMgr *channels.Manager, teamStore store.TeamStore, agentLinkStore store.AgentLinkStore, quotaChecker *channels.QuotaChecker, sessStore store.SessionStore, agentStore store.AgentStore, contactCollector *store.ContactCollector, postTurn tools.PostTurnProcessor, subagentMgr *tools.SubagentManager, usageCapSvc *usagecaps.Service, providerReg *providers.Registry, teamWorkEmbedder memory.EmbeddingProvider) {
 	slog.Info("inbound message consumer started")
 
 	// Inbound message deduplication (matching TS src/infra/dedupe.ts + inbound-dedupe.ts).
@@ -100,19 +100,20 @@ func consumeInboundMessages(ctx context.Context, msgBus *bus.MessageBus, agents 
 			processNormalMessage(ctx, msg, deps)
 		},
 	)
-	defer debouncer.Stop()
 
 	slog.Info("inbound debounce configured", "global_debounce_ms", cfg.Gateway.InboundDebounceMs, "agent_override", true)
 
-	// Track background goroutines (subagent announces, teammate messages)
-	// so shutdown can wait for in-flight work to complete.
+	// Stop the debouncer BEFORE waiting on deps.BgWg: debouncer.Stop() flushes
+	// any buffered batches synchronously into processNormalMessage -> BgWg.Add(1),
+	// so Wait must run strictly after Stop finishes.
 	defer func() {
+		debouncer.Stop()
 		deps.BgWg.Wait()
 		slog.Info("inbound consumer: all background goroutines drained")
 	}()
 
 	for {
-		msg, ok := msgBus.ConsumeInbound(ctx)
+		msg, ok := msgBus.ConsumeInbound(inboundCtx)
 		if !ok {
 			slog.Info("inbound message consumer stopped")
 			return
@@ -142,7 +143,11 @@ func consumeInboundMessages(ctx context.Context, msgBus *bus.MessageBus, agents 
 
 		// Blocker escalation messages bypass debounce — deliver immediately to leader.
 		if msg.SenderID == "system:escalation" {
-			go processNormalMessage(ctx, msg, deps)
+			deps.BgWg.Add(1)
+			go func() {
+				defer deps.BgWg.Done()
+				processNormalMessage(ctx, msg, deps)
+			}()
 			continue
 		}
 

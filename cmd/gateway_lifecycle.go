@@ -103,6 +103,84 @@ func drainDelegateToolWithRetry(
 	return fmt.Errorf("delegate completion drain failed after retry")
 }
 
+type shutdownHooks struct {
+	broadcastShutdown  func()
+	markDraining       func()
+	stopCron           func()
+	stopHeartbeat      func()
+	stopTaskTicker     func()
+	stopWebhookWorker  func()
+	drainChildRuns     func() bool
+	drainDelegate      func() bool
+	drainSubagents     func() bool
+	stopScheduler      func()
+	stopInboundAndWait func()
+	stopChannels       func()
+	closeAuditCh       func()
+	closeProviders     func()
+	closePermCache     func()
+	stopSandbox        func()
+	cancelRoot         func()
+}
+
+// runShutdownSequence drains active agent runs and their outbound reply
+// deliveries BEFORE stopping channels or closing providers.
+func runShutdownSequence(h shutdownHooks) {
+	if h.broadcastShutdown != nil {
+		h.broadcastShutdown()
+	}
+	if h.markDraining != nil {
+		h.markDraining()
+	}
+	if h.stopCron != nil {
+		h.stopCron()
+	}
+	if h.stopHeartbeat != nil {
+		h.stopHeartbeat()
+	}
+	if h.stopTaskTicker != nil {
+		h.stopTaskTicker()
+	}
+	if h.stopWebhookWorker != nil {
+		h.stopWebhookWorker()
+	}
+	if h.drainChildRuns != nil && !h.drainChildRuns() {
+		return
+	}
+	if h.drainDelegate != nil && !h.drainDelegate() {
+		return
+	}
+	if h.drainSubagents != nil && !h.drainSubagents() {
+		return
+	}
+	if h.stopScheduler != nil {
+		h.stopScheduler()
+	}
+	if h.stopInboundAndWait != nil {
+		h.stopInboundAndWait()
+	}
+	// Stop channels AFTER active runs + consumer delivery goroutines finish
+	// enqueueing outbound replies so StopAll drains and sends them cleanly.
+	if h.stopChannels != nil {
+		h.stopChannels()
+	}
+	if h.closeAuditCh != nil {
+		h.closeAuditCh()
+	}
+	if h.closeProviders != nil {
+		h.closeProviders()
+	}
+	if h.closePermCache != nil {
+		h.closePermCache()
+	}
+	if h.stopSandbox != nil {
+		h.stopSandbox()
+	}
+	if h.cancelRoot != nil {
+		h.cancelRoot()
+	}
+}
+
 // runLifecycle wires config-reload subscribers, starts consumers, task recovery,
 // the signal handler goroutine, and finally starts the gateway server.
 // This is the last phase of runGateway() — called after all setup is complete.
@@ -213,7 +291,12 @@ func (d *gatewayDeps) runLifecycle(
 		d.channelMgr.SetContactCollector(contactCollector)
 	}
 
-	go consumeInboundMessages(ctx, d.msgBus, d.agentRouter, d.cfg, deps.sched, d.channelMgr, deps.consumerTeamStore, d.pgStores.AgentLinks, deps.quotaChecker, d.pgStores.Sessions, d.pgStores.Agents, contactCollector, deps.postTurn, deps.subagentMgr, d.usageCapSvc, d.providerRegistry, d.teamWorkEmbedder)
+	inboundCtx, inboundCancel := context.WithCancel(ctx)
+	consumerDone := make(chan struct{})
+	go func() {
+		defer close(consumerDone)
+		consumeInboundMessages(ctx, inboundCtx, d.msgBus, d.agentRouter, d.cfg, deps.sched, d.channelMgr, deps.consumerTeamStore, d.pgStores.AgentLinks, deps.quotaChecker, d.pgStores.Sessions, d.pgStores.Agents, contactCollector, deps.postTurn, deps.subagentMgr, d.usageCapSvc, d.providerRegistry, d.teamWorkEmbedder)
+	}()
 
 	// Webhook callback worker — delivers async webhook_calls rows to receiver callback_url.
 	// Runs in both editions: Standard (PG, concurrency=4) and Lite (SQLite, concurrency=1).
@@ -260,92 +343,109 @@ func (d *gatewayDeps) runLifecycle(
 		sig := <-deps.sigCh
 		slog.Info("graceful shutdown initiated", "signal", sig)
 
-		// Broadcast shutdown event
-		d.server.BroadcastEvent(*protocol.NewEvent(protocol.EventShutdown, nil))
+		terminate := deps.terminateProcess
+		if terminate == nil {
+			terminate = os.Exit
+		}
 
-		// Close child-run intake first. A drain timeout must terminate without
-		// unwinding runGateway defers under a still-live child callback.
-		if deps.childRunAdmission != nil {
-			if err := drainChildRunsWithRetry(deps.childRunAdmission, 30*time.Second, 5*time.Second); err != nil {
-				slog.Error("gateway: terminating after child-run drain failure", "error", err)
-				terminate := deps.terminateProcess
-				if terminate == nil {
-					terminate = os.Exit
+		runShutdownSequence(shutdownHooks{
+			broadcastShutdown: func() {
+				d.server.BroadcastEvent(*protocol.NewEvent(protocol.EventShutdown, nil))
+			},
+			markDraining: func() {
+				if deps.sched != nil {
+					deps.sched.MarkDraining()
 				}
-				terminate(1)
-				return
-			}
-		}
-
-		// Stop channels, cron, heartbeat, and task ticker
-		d.channelMgr.StopAll(context.Background())
-		d.pgStores.Cron.Stop()
-		deps.heartbeatTicker.Stop()
-		if taskTicker != nil {
-			taskTicker.Stop()
-		}
-
-		// Stop webhook callback worker — signals Run() to drain in-flight and exit.
-		if webhookWorkerCancel != nil {
-			webhookWorkerCancel()
-		}
-
-		// Drain audit log queue before closing DB
-		if deps.auditCh != nil {
-			close(deps.auditCh)
-		}
-
-		if delegate, ok := d.toolsReg.Get("delegate"); ok {
-			if closer, ok := delegate.(interface {
-				CloseContext(context.Context) error
-			}); ok {
-				if err := drainDelegateToolWithRetry(closer, 65*time.Second, 10*time.Second); err != nil {
-					slog.Error("gateway: terminating after delegate completion drain failure", "error", err)
-					terminate := deps.terminateProcess
-					if terminate == nil {
-						terminate = os.Exit
+			},
+			stopCron:      d.pgStores.Cron.Stop,
+			stopHeartbeat: deps.heartbeatTicker.Stop,
+			stopTaskTicker: func() {
+				if taskTicker != nil {
+					taskTicker.Stop()
+				}
+			},
+			stopWebhookWorker: func() {
+				if webhookWorkerCancel != nil {
+					webhookWorkerCancel()
+				}
+			},
+			drainChildRuns: func() bool {
+				if deps.childRunAdmission != nil {
+					if err := drainChildRunsWithRetry(deps.childRunAdmission, 30*time.Second, 5*time.Second); err != nil {
+						slog.Error("gateway: terminating after child-run drain failure", "error", err)
+						terminate(1)
+						return false
 					}
-					terminate(1)
-					return
 				}
-			} else if closer, ok := delegate.(interface{ Close() }); ok {
-				closer.Close()
-			}
-		}
-		if deps.subagentMgr != nil {
-			if err := drainSubagentManagerWithRetry(deps.subagentMgr, 65*time.Second, 10*time.Second); err != nil {
-				slog.Error("gateway: terminating after subagent lifecycle drain failure", "error", err)
-				terminate := deps.terminateProcess
-				if terminate == nil {
-					terminate = os.Exit
+				return true
+			},
+			drainDelegate: func() bool {
+				if delegate, ok := d.toolsReg.Get("delegate"); ok {
+					if closer, ok := delegate.(interface {
+						CloseContext(context.Context) error
+					}); ok {
+						if err := drainDelegateToolWithRetry(closer, 65*time.Second, 10*time.Second); err != nil {
+							slog.Error("gateway: terminating after delegate completion drain failure", "error", err)
+							terminate(1)
+							return false
+						}
+					} else if closer, ok := delegate.(interface{ Close() }); ok {
+						closer.Close()
+					}
 				}
-				terminate(1)
-				return
-			}
-		}
-
-		// Close provider resources (e.g. Claude CLI temp files)
-		d.providerRegistry.Close()
-
-		// Stop permission cache sweep goroutines so they don't leak past shutdown.
-		if d.permCache != nil {
-			d.permCache.Close()
-		}
-
-		// Stop sandbox pruning + release containers
-		if deps.sandboxMgr != nil {
-			deps.sandboxMgr.Stop()
-			slog.Info("releasing sandbox containers...")
-			deps.sandboxMgr.ReleaseAll(context.Background())
-		}
-
-		if deps.sched != nil {
-			slog.Info("gateway: draining active runs", "timeout", "5s")
-			deps.sched.Stop() // MarkDraining + StopAll
-			time.Sleep(5 * time.Second)
-		}
-
-		cancel()
+				return true
+			},
+			drainSubagents: func() bool {
+				if deps.subagentMgr != nil {
+					if err := drainSubagentManagerWithRetry(deps.subagentMgr, 65*time.Second, 10*time.Second); err != nil {
+						slog.Error("gateway: terminating after subagent lifecycle drain failure", "error", err)
+						terminate(1)
+						return false
+					}
+				}
+				return true
+			},
+			stopScheduler: func() {
+				if deps.sched != nil {
+					slog.Info("gateway: draining active runs")
+					deps.sched.Stop() // MarkDraining + StopAll
+				}
+			},
+			stopInboundAndWait: func() {
+				inboundCancel()
+				const inboundDrainTimeout = 15 * time.Second
+				timer := time.NewTimer(inboundDrainTimeout)
+				defer timer.Stop()
+				select {
+				case <-consumerDone:
+				case <-timer.C:
+					slog.Warn("gateway: timed out waiting for inbound consumer delivery goroutines",
+						"timeout", inboundDrainTimeout)
+				}
+			},
+			stopChannels: func() {
+				d.channelMgr.StopAll(context.Background())
+			},
+			closeAuditCh: func() {
+				if deps.auditCh != nil {
+					close(deps.auditCh)
+				}
+			},
+			closeProviders: d.providerRegistry.Close,
+			closePermCache: func() {
+				if d.permCache != nil {
+					d.permCache.Close()
+				}
+			},
+			stopSandbox: func() {
+				if deps.sandboxMgr != nil {
+					deps.sandboxMgr.Stop()
+					slog.Info("releasing sandbox containers...")
+					deps.sandboxMgr.ReleaseAll(context.Background())
+				}
+			},
+			cancelRoot: cancel,
+		})
 	}()
 
 	slog.Info("goclaw gateway starting",

@@ -16,10 +16,13 @@ import (
 // InboundDebouncer buffers rapid inbound messages from the same sender
 // and merges them into a single message before calling flushFn.
 type InboundDebouncer struct {
-	delayFn func(InboundMessage) time.Duration
-	mu      sync.Mutex
-	buffers map[string]*debounceBuffer
-	flushFn func(InboundMessage)
+	delayFn         func(InboundMessage) time.Duration
+	mu              sync.Mutex
+	cond            *sync.Cond
+	buffers         map[string]*debounceBuffer
+	stopped         bool
+	inFlightFlushes int
+	flushFn         func(InboundMessage)
 }
 
 type debounceBuffer struct {
@@ -40,11 +43,22 @@ func NewInboundDebouncerFunc(delayFn func(InboundMessage) time.Duration, flushFn
 	if delayFn == nil {
 		delayFn = func(InboundMessage) time.Duration { return 0 }
 	}
-	return &InboundDebouncer{
+	d := &InboundDebouncer{
 		delayFn: delayFn,
 		buffers: make(map[string]*debounceBuffer),
 		flushFn: flushFn,
 	}
+	d.cond = sync.NewCond(&d.mu)
+	return d
+}
+
+func (d *InboundDebouncer) finishFlush() {
+	d.mu.Lock()
+	d.inFlightFlushes--
+	if d.inFlightFlushes == 0 && d.cond != nil {
+		d.cond.Broadcast()
+	}
+	d.mu.Unlock()
 }
 
 // Push adds a message to the debounce buffer.
@@ -66,6 +80,10 @@ func (d *InboundDebouncer) Push(msg InboundMessage) {
 	if debounceMs <= 0 {
 		// Disabled-path: merge into existing buffer if any, else pass through.
 		d.mu.Lock()
+		if d.stopped {
+			d.mu.Unlock()
+			return
+		}
 		buf, exists := d.buffers[key]
 		if exists && len(buf.messages) > 0 {
 			buf.messages = append(buf.messages, msg)
@@ -74,13 +92,18 @@ func (d *InboundDebouncer) Push(msg InboundMessage) {
 			d.flushKey(key)
 			return
 		}
+		d.inFlightFlushes++
 		d.mu.Unlock()
+		defer d.finishFlush()
 		d.flushFn(msg)
 		return
 	}
 
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.stopped {
+		return
+	}
 
 	buf, exists := d.buffers[key]
 	if !exists {
@@ -107,11 +130,19 @@ func (d *InboundDebouncer) Push(msg InboundMessage) {
 	}
 }
 
-// Stop flushes all pending buffers immediately (graceful shutdown).
+// Stop marks the debouncer stopped, flushes all pending buffers synchronously,
+// and waits for any in-flight flushFn callbacks to return before returning.
 func (d *InboundDebouncer) Stop() {
 	d.mu.Lock()
+	if d.cond == nil {
+		d.cond = sync.NewCond(&d.mu)
+	}
+	d.stopped = true
 	keys := make([]string, 0, len(d.buffers))
-	for k := range d.buffers {
+	for k, buf := range d.buffers {
+		if buf.timer != nil {
+			buf.timer.Stop()
+		}
 		keys = append(keys, k)
 	}
 	d.mu.Unlock()
@@ -119,6 +150,12 @@ func (d *InboundDebouncer) Stop() {
 	for _, key := range keys {
 		d.flushKey(key)
 	}
+
+	d.mu.Lock()
+	for d.inFlightFlushes > 0 {
+		d.cond.Wait()
+	}
+	d.mu.Unlock()
 }
 
 // flushKey merges and flushes all buffered messages for a key.
@@ -135,10 +172,13 @@ func (d *InboundDebouncer) flushKey(key string) {
 		buf.timer.Stop()
 	}
 
-	// Take ownership of messages and remove buffer.
+	// Take ownership of messages, remove buffer, and track in-flight flush
+	// under the mutex so Stop() acts as a true barrier for timer callbacks.
 	msgs := buf.messages
 	delete(d.buffers, key)
+	d.inFlightFlushes++
 	d.mu.Unlock()
+	defer d.finishFlush()
 
 	merged := mergeInboundMessages(msgs)
 
