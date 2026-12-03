@@ -152,8 +152,10 @@ func markdownToText(md string) string {
 	s = regexp.MustCompile("`[^`]+`").ReplaceAllStringFunc(s, func(m string) string {
 		return strings.Trim(m, "`")
 	})
-	s = regexp.MustCompile(`\[([^\]]+)\]\([^)]+\)`).ReplaceAllString(s, "$1")
+	// Images before links: the link pattern would otherwise match the
+	// [alt](url) part of an image and leave its leading "!" behind.
 	s = regexp.MustCompile(`!\[([^\]]*)\]\([^)]+\)`).ReplaceAllString(s, "$1")
+	s = regexp.MustCompile(`\[([^\]]+)\]\([^)]+\)`).ReplaceAllString(s, "$1")
 	s = reMultiNL.ReplaceAllString(s, "\n\n")
 	return strings.TrimSpace(s)
 }
