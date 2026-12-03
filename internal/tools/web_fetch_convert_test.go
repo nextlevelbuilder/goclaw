@@ -367,3 +367,10 @@ window.__INITIAL_STATE__ = {"user":null,"theme":"dark"};
 		}
 	}
 }
+
+func TestMarkdownToText_ImageAndLink(t *testing.T) {
+	got := markdownToText("see ![logo](http://x/a.png) and [site](http://y)")
+	if want := "see logo and site"; got != want {
+		t.Errorf("markdownToText = %q, want %q", got, want)
+	}
+}
