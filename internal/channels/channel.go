@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -837,10 +838,15 @@ type PendingCompactable interface {
 	SetPendingCompaction(cfg *CompactionConfig)
 }
 
-// Truncate shortens a string to maxLen, appending "..." if truncated.
+// Truncate shortens a string to at most maxLen bytes, appending "..." if truncated.
+// The cut never splits a multi-byte rune.
 func Truncate(s string, maxLen int) string {
 	if len(s) <= maxLen {
 		return s
 	}
-	return s[:maxLen] + "..."
+	cut := maxLen
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "..."
 }
