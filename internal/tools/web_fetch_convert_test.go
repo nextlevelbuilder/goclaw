@@ -374,3 +374,14 @@ func TestMarkdownToText_ImageAndLink(t *testing.T) {
 		t.Errorf("markdownToText = %q, want %q", got, want)
 	}
 }
+
+func TestHtmlToMarkdown_TableCellPipeAndLineBreak(t *testing.T) {
+	html := `<table><tr><th>Op</th><th>Notes</th></tr>` +
+		`<tr><td>a | b</td><td>line1<br>line2</td></tr>` +
+		`<tr><td>y</td><td><p>p1</p><p>p2</p></td></tr></table>`
+	got := htmlToMarkdown(html)
+	want := "| Op | Notes |\n| --- | --- |\n| a \\| b | line1<br>line2 |\n| y | p1<br>p2 |"
+	if got != want {
+		t.Errorf("table cells must stay on one row.\ngot:\n%s\nwant:\n%s", got, want)
+	}
+}

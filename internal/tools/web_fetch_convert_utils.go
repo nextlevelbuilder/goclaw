@@ -115,6 +115,14 @@ func collectTableRows(table *html.Node, mode convertMode) [][]string {
 	return rows
 }
 
+// escapeMarkdownTableCell keeps a cell on one table row: a "|" would start a new
+// column and a line break would end the row, so escape the first and use <br> for the second.
+func escapeMarkdownTableCell(cell string) string {
+	cell = strings.ReplaceAll(cell, "|", `\|`)
+	cell = strings.ReplaceAll(cell, "\r\n", "\n")
+	return strings.Join(strings.FieldsFunc(cell, func(r rune) bool { return r == '\n' }), "<br>")
+}
+
 // --- output cleanup ---
 
 var reMultiNL = regexp.MustCompile(`\n{3,}`)
