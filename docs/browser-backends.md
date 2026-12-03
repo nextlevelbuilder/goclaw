@@ -21,6 +21,19 @@ docker compose -f docker-compose.yml -f docker-compose.postgres.yml -f docker-co
 
 Set `GOCLAW_BROWSER_BACKEND=chrome|lightpanda` to pick the backend explicitly. If unset, goclaw probes `/json/version` on the remote and auto-detects from the `Browser` field.
 
+### Hosted browser endpoints
+
+`GOCLAW_BROWSER_REMOTE_URL` also accepts a browser-level `wss://` endpoint whose path and query select an authenticated hosted Chrome session. When the URL has a non-root path or query string, goclaw connects to that URL directly instead of rewriting it into an unauthenticated `/json/version` request.
+
+For example, create a persistent browser and CDP link with Cloudbrowser:
+
+```bash
+export GOCLAW_BROWSER_ID="$(cloudbrowser create -name goclaw-browser -output json | jq -r .browserId)"
+export GOCLAW_BROWSER_REMOTE_URL="$(cloudbrowser links create "$GOCLAW_BROWSER_ID" -audience cdp -permission control -output url)"
+```
+
+Keep the complete endpoint in the environment or another secret store. Status responses and startup logs redact the query string. The hosted provider owns the browser lifecycle, so goclaw can disconnect without stopping the remote browser. See the [Cloudbrowser connection guide](https://cloudbrowser.tv/docs/connections) for creating, pausing, resuming, and revoking links.
+
 ## Compatibility matrix
 
 | Feature | Chrome | Lightpanda | Notes |

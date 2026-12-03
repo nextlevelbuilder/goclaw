@@ -174,6 +174,12 @@ func (m *Manager) probeBackendLocked() Backend {
 	if err != nil {
 		return BackendChrome
 	}
+	if parsed.RawQuery != "" || (parsed.Path != "" && parsed.Path != "/") {
+		// Hosted CDP URLs already identify a Chrome browser and commonly carry
+		// credentials. Do not discard the path/query or probe an unauthenticated
+		// host-root discovery endpoint.
+		return BackendChrome
+	}
 	host := parsed.Hostname()
 	port := parsed.Port()
 	if port == "" {
@@ -216,10 +222,10 @@ func (m *Manager) Start(ctx context.Context) error {
 		if m.cdpURL == "" {
 			u, err := resolveRemoteCDP(m.remoteURL)
 			if err != nil {
-				return fmt.Errorf("resolve remote CDP at %s: %w", m.remoteURL, err)
+				return fmt.Errorf("resolve remote CDP at %s: %w", RedactRemoteURL(m.remoteURL), err)
 			}
 			m.cdpURL = u
-			m.logger.Info("lightpanda backend ready", "cdp", m.cdpURL)
+			m.logger.Info("lightpanda backend ready", "cdp", RedactRemoteURL(m.cdpURL))
 		}
 		if m.idleTimeout > 0 && m.stopReaper == nil {
 			m.stopReaper = make(chan struct{})
@@ -244,7 +250,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		// Remote sidecar — query /json/version and fix host for Docker networking
 		u, err := resolveRemoteCDP(m.remoteURL)
 		if err != nil {
-			return fmt.Errorf("resolve remote CDP at %s: %w", m.remoteURL, err)
+			return fmt.Errorf("resolve remote CDP at %s: %w", RedactRemoteURL(m.remoteURL), err)
 		}
 		controlURL = u
 		m.cdpURL = u
@@ -262,7 +268,8 @@ func (m *Manager) Start(ctx context.Context) error {
 				return nil
 			}
 		}
-		m.logger.Info("connecting to remote Chrome", "cdp", controlURL, "remote", m.remoteURL)
+		redactedRemote := RedactRemoteURL(m.remoteURL)
+		m.logger.Info("connecting to remote Chrome", "cdp", RedactRemoteURL(controlURL), "remote", redactedRemote)
 	} else {
 		// Local Chrome — launch via rod launcher with stability flags
 		launchCtx, launchCancel := context.WithTimeout(ctx, 30*time.Second)
@@ -301,7 +308,15 @@ func (m *Manager) Start(ctx context.Context) error {
 	// is why a successful "start" is followed by a failing "open"/tab creation.
 	// resolveRemoteCDP already bounds remote reachability, and the local launcher
 	// path is bounded by launchCtx above.
-	b := rod.New().ControlURL(controlURL)
+	b, err := newRemoteBrowser(ctx, controlURL)
+	if err != nil {
+		if m.launcher != nil {
+			m.launcher.Kill()
+			m.launcher.Cleanup()
+			m.launcher = nil
+		}
+		return fmt.Errorf("prepare Chrome connection: %w", err)
+	}
 	if err := b.Connect(); err != nil {
 		// If local launch succeeded but connect failed, kill the orphan process
 		if m.launcher != nil {
@@ -442,7 +457,7 @@ func (m *Manager) Status() *StatusInfo {
 	info := &StatusInfo{
 		Running:         m.isRunningLocked(),
 		Headless:        m.headless,
-		RemoteURL:       m.remoteURL,
+		RemoteURL:       RedactRemoteURL(m.remoteURL),
 		ActionTimeoutMs: int(m.actionTimeout / time.Millisecond),
 		IdleTimeoutMs:   int(m.idleTimeout / time.Millisecond),
 		MaxPages:        m.maxPages,

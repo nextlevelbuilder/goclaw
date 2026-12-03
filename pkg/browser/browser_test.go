@@ -165,6 +165,25 @@ func TestResolveRemoteCDP_DefaultPort(t *testing.T) {
 	}
 }
 
+func TestResolveRemoteCDP_HostedEndpointUsesSuppliedURL(t *testing.T) {
+	remoteURL := "wss://browser.example.test/connect/example?token=secret"
+	got, err := resolveRemoteCDP(remoteURL)
+	if err != nil {
+		t.Fatalf("resolveRemoteCDP(%q) error: %v", remoteURL, err)
+	}
+	if got != remoteURL {
+		t.Fatalf("resolveRemoteCDP(%q) = %q, want the supplied endpoint", remoteURL, got)
+	}
+}
+
+func TestRedactRemoteURL(t *testing.T) {
+	got := RedactRemoteURL("wss://user:password@browser.example.test/connect/example?token=secret#fragment")
+	want := "wss://browser.example.test/connect/example?<redacted>"
+	if got != want {
+		t.Fatalf("RedactRemoteURL() = %q, want %q", got, want)
+	}
+}
+
 func TestResolveRemoteCDP_HostReplacement(t *testing.T) {
 	// Chrome returns ws://127.0.0.1/... but we need the server's actual IP:port.
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -219,6 +238,17 @@ func TestManagerOptions(t *testing.T) {
 	}
 	if status.MaxPages != 7 {
 		t.Errorf("MaxPages = %d, want 7", status.MaxPages)
+	}
+}
+
+func TestManagerStatusRedactsRemoteURLCredentials(t *testing.T) {
+	m := New(WithRemoteURL("wss://browser.example.test/connect/example?token=secret"))
+	status := m.Status()
+	if strings.Contains(status.RemoteURL, "secret") {
+		t.Fatalf("Status().RemoteURL leaked the credential: %q", status.RemoteURL)
+	}
+	if status.RemoteURL != "wss://browser.example.test/connect/example?<redacted>" {
+		t.Fatalf("Status().RemoteURL = %q", status.RemoteURL)
 	}
 }
 

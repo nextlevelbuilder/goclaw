@@ -2,6 +2,8 @@ package browser
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -11,6 +13,7 @@ import (
 	"time"
 
 	"github.com/go-rod/rod"
+	"github.com/go-rod/rod/lib/cdp"
 	"github.com/go-rod/rod/lib/proto"
 )
 
@@ -31,7 +34,10 @@ func (m *Manager) reconnectLocked() error {
 		return err
 	}
 
-	b := rod.New().ControlURL(controlURL)
+	b, err := newRemoteBrowser(context.Background(), controlURL)
+	if err != nil {
+		return err
+	}
 	if err := b.Connect(); err != nil {
 		return err
 	}
@@ -265,10 +271,54 @@ func waitStable(page *rod.Page) {
 // cdpHTTPClient is used for /json/version queries with a reasonable timeout.
 var cdpHTTPClient = &http.Client{Timeout: 10 * time.Second}
 
+// RedactRemoteURL returns a display-safe remote CDP URL. Query strings commonly
+// contain provider credentials, so they are never included in status or logs.
+func RedactRemoteURL(remoteURL string) string {
+	if remoteURL == "" {
+		return ""
+	}
+	parsed, err := url.Parse(remoteURL)
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+		return "<invalid remote URL>"
+	}
+	path := parsed.EscapedPath()
+	if path == "" {
+		path = "/"
+	}
+	redacted := fmt.Sprintf("%s://%s%s", parsed.Scheme, parsed.Host, path)
+	if parsed.RawQuery != "" {
+		redacted += "?<redacted>"
+	}
+	return redacted
+}
+
+func newRemoteBrowser(ctx context.Context, controlURL string) (*rod.Browser, error) {
+	var key [16]byte
+	if _, err := rand.Read(key[:]); err != nil {
+		return nil, fmt.Errorf("generate WebSocket key: %w", err)
+	}
+	headers := http.Header{
+		"Sec-WebSocket-Key": {base64.StdEncoding.EncodeToString(key[:])},
+	}
+	client, err := cdp.StartWithURL(ctx, controlURL, headers)
+	if err != nil {
+		return nil, err
+	}
+	return rod.New().Client(client), nil
+}
+
 func resolveRemoteCDP(remoteURL string) (string, error) {
 	parsed, err := url.Parse(remoteURL)
 	if err != nil {
 		return "", fmt.Errorf("parse remote URL: %w", err)
+	}
+	if parsed.Scheme == "ws" || parsed.Scheme == "wss" {
+		// A path or query selects an already-resolved browser endpoint. This is
+		// the shape used by hosted CDP providers and must not be rewritten into
+		// an unauthenticated /json/version discovery request.
+		if parsed.RawQuery != "" || (parsed.Path != "" && parsed.Path != "/") {
+			return remoteURL, nil
+		}
 	}
 
 	host := parsed.Hostname()
