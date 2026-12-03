@@ -208,7 +208,7 @@ func (c *converter) handleTable(n *html.Node) {
 					cell = row[j]
 				}
 				c.buf.WriteByte(' ')
-				c.buf.WriteString(cell)
+				c.buf.WriteString(escapeMarkdownTableCell(cell))
 				c.buf.WriteString(" |")
 			}
 			c.buf.WriteByte('\n')
