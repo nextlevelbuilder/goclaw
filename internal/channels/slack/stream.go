@@ -36,9 +36,7 @@ func (s *slackStream) Update(_ context.Context, fullText string) {
 	}
 
 	formatted := markdownToSlackMrkdwn(fullText)
-	if len(formatted) > maxMessageLen {
-		formatted = formatted[:maxMessageLen] + "..."
-	}
+	formatted = channels.Truncate(formatted, maxMessageLen)
 
 	opts := []slackapi.MsgOption{slackapi.MsgOptionText(formatted, false)}
 	_, _, _, err := s.api.UpdateMessage(s.channelID, s.msgTS, opts...)
