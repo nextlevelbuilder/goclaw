@@ -10,19 +10,29 @@ import (
 // parseJSONResponse parses the CLI JSON output into a ChatResponse.
 func parseJSONResponse(data []byte) (*ChatResponse, error) {
 	// Try parsing as JSON array first (CLI may output all events as a single array).
-	if resp := parseJSONArray(data); resp != nil {
-		return resp, nil
-	}
+	resp := parseJSONArray(data)
 
 	// Fallback: CLI may output one JSON object per line.
-	for line := range bytes.SplitSeq(data, []byte("\n")) {
-		line = bytes.TrimSpace(line)
-		if len(line) == 0 {
-			continue
+	if resp == nil {
+		for line := range bytes.SplitSeq(data, []byte("\n")) {
+			line = bytes.TrimSpace(line)
+			if len(line) == 0 {
+				continue
+			}
+			resp = parseSingleJSONResult(line)
+			if resp != nil {
+				break
+			}
 		}
-		if resp := parseSingleJSONResult(line); resp != nil {
-			return resp, nil
+	}
+	if resp != nil {
+		if resp.FinishReason == "error" && strings.TrimSpace(resp.Content) == "" {
+			if msg := strings.TrimSpace(cliResultError(data)); msg != "" {
+				return nil, fmt.Errorf("claude-cli: result error: %s", msg)
+			}
+			return nil, fmt.Errorf("claude-cli: result error (no message)")
 		}
+		return resp, nil
 	}
 
 	// Last resort: treat entire output as text response
@@ -61,6 +71,7 @@ func parseJSONArray(data []byte) *ChatResponse {
 			Result  string          `json:"result,omitempty"`
 			Message json.RawMessage `json:"message,omitempty"`
 			Usage   *cliUsage       `json:"usage,omitempty"`
+			IsError bool            `json:"is_error,omitempty"`
 		}
 		if err := json.Unmarshal(raw, &ev); err != nil {
 			continue
@@ -69,7 +80,7 @@ func parseJSONArray(data []byte) *ChatResponse {
 		switch ev.Type {
 		case "result":
 			resultText = ev.Result
-			if ev.Subtype == "error" {
+			if ev.Subtype == "error" || ev.IsError {
 				finishReason = "error"
 			}
 			if ev.Usage != nil {
@@ -93,11 +104,13 @@ func parseJSONArray(data []byte) *ChatResponse {
 
 	// Prefer "result" text, fall back to concatenated assistant text blocks
 	content := resultText
-	if content == "" {
-		content = assistantText.String()
-	}
-	if content == "" {
-		return nil
+	if finishReason != "error" {
+		if content == "" {
+			content = assistantText.String()
+		}
+		if content == "" {
+			return nil
+		}
 	}
 
 	return &ChatResponse{
@@ -120,13 +133,39 @@ func parseSingleJSONResult(line []byte) *ChatResponse {
 		Content:      resp.Result,
 		FinishReason: "stop",
 	}
-	if resp.Subtype == "error" {
+	if resp.Subtype == "error" || resp.IsError {
 		cr.FinishReason = "error"
 	}
 	if resp.Usage != nil {
 		cr.Usage = usageFromCLI(resp.Usage)
 	}
 	return cr
+}
+
+// cliResultError returns the message of a failed "result" event in the CLI
+// output (JSON array or one object per line), or "" if there is none.
+func cliResultError(data []byte) string {
+	var events []json.RawMessage
+	if err := json.Unmarshal(bytes.TrimSpace(data), &events); err != nil {
+		for line := range bytes.SplitSeq(data, []byte("\n")) {
+			events = append(events, line)
+		}
+	}
+	for _, raw := range events {
+		var ev cliStreamEvent
+		if err := json.Unmarshal(raw, &ev); err != nil || ev.Type != "result" {
+			continue
+		}
+		if ev.Subtype != "error" && !ev.IsError {
+			continue
+		}
+		// Prefer ev.Error (result may be empty for usage/rate limit errors).
+		if ev.Error != "" {
+			return ev.Error
+		}
+		return ev.Result
+	}
+	return ""
 }
 
 // extractStreamContent extracts text and thinking from a stream message.

@@ -12,6 +12,7 @@ type cliJSONResponse struct {
 	Model     string    `json:"model"`
 	CostUSD   float64   `json:"cost_usd"`
 	Usage     *cliUsage `json:"usage"`
+	IsError   bool      `json:"is_error,omitempty"` // may be true with subtype="success" (API errors)
 }
 
 // cliUsage maps Claude CLI usage counters. input_tokens excludes cached
