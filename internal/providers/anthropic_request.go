@@ -36,7 +36,7 @@ func SplitSystemPromptForCache(content string) []map[string]any {
 
 // buildRawBlock reconstructs a complete content block from streaming data.
 // This is needed to preserve thinking blocks (with signatures) for tool use passback.
-func (p *AnthropicProvider) buildRawBlock(blockType string, result *ChatResponse, toolCallJSON map[int]string, thinkingText, thinkingSignature, redactedData string) json.RawMessage {
+func (p *AnthropicProvider) buildRawBlock(blockType string, result *ChatResponse, toolCallJSON map[int]string, blockText, thinkingText, thinkingSignature, redactedData string) json.RawMessage {
 	switch blockType {
 	case "thinking":
 		block := map[string]any{
@@ -52,7 +52,7 @@ func (p *AnthropicProvider) buildRawBlock(blockType string, result *ChatResponse
 	case "text":
 		block := map[string]any{
 			"type": "text",
-			"text": result.Content,
+			"text": blockText,
 		}
 		if b, err := json.Marshal(block); err == nil {
 			return b

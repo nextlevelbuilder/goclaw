@@ -43,6 +43,7 @@ func (p *AnthropicProvider) ChatStream(ctx context.Context, req ChatRequest, onC
 	// Per-block text and signature. content_block_stop runs before
 	// result.ThinkingSignature is assigned, and each thinking block needs its
 	// own signature for tool-loop passback.
+	var blockText strings.Builder
 	var blockThinking strings.Builder
 	var blockSignature strings.Builder
 	var redactedData string
@@ -71,6 +72,7 @@ func (p *AnthropicProvider) ChatStream(ctx context.Context, req ChatRequest, onC
 		case "content_block_start":
 			var ev anthropicContentBlockStartEvent
 			if err := json.Unmarshal([]byte(data), &ev); err == nil {
+				blockText.Reset()
 				blockThinking.Reset()
 				blockSignature.Reset()
 				redactedData = ev.ContentBlock.Data
@@ -82,8 +84,6 @@ func (p *AnthropicProvider) ChatStream(ctx context.Context, req ChatRequest, onC
 						Arguments: make(map[string]any),
 					})
 				}
-				// Store raw content_block for later reconstruction
-				rawContentBlocks = append(rawContentBlocks, json.RawMessage(fmt.Sprintf(`{"type":"%s"`, ev.ContentBlock.Type)))
 			}
 
 		case "content_block_delta":
@@ -92,6 +92,7 @@ func (p *AnthropicProvider) ChatStream(ctx context.Context, req ChatRequest, onC
 				switch ev.Delta.Type {
 				case "text_delta":
 					result.Content += ev.Delta.Text
+					blockText.WriteString(ev.Delta.Text)
 					if onChunk != nil {
 						onChunk(StreamChunk{Content: ev.Delta.Text})
 					}
@@ -119,11 +120,10 @@ func (p *AnthropicProvider) ChatStream(ctx context.Context, req ChatRequest, onC
 
 		case "content_block_stop":
 			// Reconstruct the complete content block for RawAssistantContent
-			if len(rawContentBlocks) > 0 {
-				idx := len(rawContentBlocks) - 1
-				block := p.buildRawBlock(currentBlockType, result, toolCallJSON, blockThinking.String(), blockSignature.String(), redactedData)
+			if currentBlockType != "" {
+				block := p.buildRawBlock(currentBlockType, result, toolCallJSON, blockText.String(), blockThinking.String(), blockSignature.String(), redactedData)
 				if block != nil {
-					rawContentBlocks[idx] = block
+					rawContentBlocks = append(rawContentBlocks, block)
 				}
 			}
 			currentBlockType = ""
