@@ -178,9 +178,23 @@ func TestResolveRemoteCDP_HostedEndpointUsesSuppliedURL(t *testing.T) {
 
 func TestRedactRemoteURL(t *testing.T) {
 	got := RedactRemoteURL("wss://user:password@browser.example.test/connect/example?token=secret#fragment")
-	want := "wss://browser.example.test/connect/example?<redacted>"
+	want := "wss://browser.example.test"
 	if got != want {
 		t.Fatalf("RedactRemoteURL() = %q, want %q", got, want)
+	}
+}
+
+func TestRemoteBrowserHandshakeOmitsServerResponseBody(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, r.URL.RequestURI(), http.StatusUnauthorized)
+	}))
+	defer server.Close()
+
+	endpoint := "ws" + strings.TrimPrefix(server.URL, "http") + "/private-path?token=private-query"
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := newRemoteBrowser(ctx, endpoint); err == nil || err.Error() != "CDP WebSocket upgrade rejected" {
+		t.Fatalf("unexpected WebSocket handshake result: %v", err)
 	}
 }
 
@@ -247,7 +261,7 @@ func TestManagerStatusRedactsRemoteURLCredentials(t *testing.T) {
 	if strings.Contains(status.RemoteURL, "secret") {
 		t.Fatalf("Status().RemoteURL leaked the credential: %q", status.RemoteURL)
 	}
-	if status.RemoteURL != "wss://browser.example.test/connect/example?<redacted>" {
+	if status.RemoteURL != "wss://browser.example.test" {
 		t.Fatalf("Status().RemoteURL = %q", status.RemoteURL)
 	}
 }

@@ -23,16 +23,9 @@ Set `GOCLAW_BROWSER_BACKEND=chrome|lightpanda` to pick the backend explicitly. I
 
 ### Hosted browser endpoints
 
-`GOCLAW_BROWSER_REMOTE_URL` also accepts a browser-level `wss://` endpoint whose path and query select an authenticated hosted Chrome session. When the URL has a non-root path or query string, goclaw connects to that URL directly instead of rewriting it into an unauthenticated `/json/version` request.
+Set `GOCLAW_BROWSER_REMOTE_URL` to the complete browser-level WebSocket endpoint provided by the host. GoClaw uses a `ws://` or `wss://` URL with a non-root path or query directly. A bare origin keeps the existing `/json/version` discovery flow. Direct endpoints default to Chrome. Set `GOCLAW_BROWSER_BACKEND=lightpanda` explicitly when using a direct Lightpanda endpoint.
 
-For example, create a persistent browser and CDP link with Cloudbrowser:
-
-```bash
-export GOCLAW_BROWSER_ID="$(cloudbrowser create -name goclaw-browser -output json | jq -r .browserId)"
-export GOCLAW_BROWSER_REMOTE_URL="$(cloudbrowser links create "$GOCLAW_BROWSER_ID" -audience cdp -permission control -output url)"
-```
-
-Keep the complete endpoint in the environment or another secret store. Status responses and startup logs redact the query string. The hosted provider owns the browser lifecycle, so goclaw can disconnect without stopping the remote browser. See the [Cloudbrowser connection guide](https://cloudbrowser.tv/docs/connections) for creating, pausing, resuming, and revoking links.
+Keep an authenticated endpoint in the environment or protected configuration. GoClaw leaves these endpoints out of plain-text system settings and displays only the origin in startup logs and browser status. The hosted service retains control of the browser lifecycle.
 
 ## Compatibility matrix
 

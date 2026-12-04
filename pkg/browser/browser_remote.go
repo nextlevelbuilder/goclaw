@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -271,8 +272,8 @@ func waitStable(page *rod.Page) {
 // cdpHTTPClient is used for /json/version queries with a reasonable timeout.
 var cdpHTTPClient = &http.Client{Timeout: 10 * time.Second}
 
-// RedactRemoteURL returns a display-safe remote CDP URL. Query strings commonly
-// contain provider credentials, so they are never included in status or logs.
+// RedactRemoteURL returns only the origin. Hosted CDP endpoints can embed
+// credentials anywhere in the user info, path, query or fragment.
 func RedactRemoteURL(remoteURL string) string {
 	if remoteURL == "" {
 		return ""
@@ -281,15 +282,7 @@ func RedactRemoteURL(remoteURL string) string {
 	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
 		return "<invalid remote URL>"
 	}
-	path := parsed.EscapedPath()
-	if path == "" {
-		path = "/"
-	}
-	redacted := fmt.Sprintf("%s://%s%s", parsed.Scheme, parsed.Host, path)
-	if parsed.RawQuery != "" {
-		redacted += "?<redacted>"
-	}
-	return redacted
+	return parsed.Scheme + "://" + parsed.Host
 }
 
 func newRemoteBrowser(ctx context.Context, controlURL string) (*rod.Browser, error) {
@@ -302,23 +295,29 @@ func newRemoteBrowser(ctx context.Context, controlURL string) (*rod.Browser, err
 	}
 	client, err := cdp.StartWithURL(ctx, controlURL, headers)
 	if err != nil {
+		var handshakeErr *cdp.BadHandshakeError
+		if errors.As(err, &handshakeErr) {
+			// The response body may echo a credential-bearing request URL.
+			return nil, errors.New("CDP WebSocket upgrade rejected")
+		}
 		return nil, err
 	}
 	return rod.New().Client(client), nil
 }
 
+func isDirectCDPEndpoint(endpoint *url.URL) bool {
+	return (endpoint.Scheme == "ws" || endpoint.Scheme == "wss") &&
+		(endpoint.ForceQuery || endpoint.RawQuery != "" || (endpoint.Path != "" && endpoint.Path != "/"))
+}
+
 func resolveRemoteCDP(remoteURL string) (string, error) {
 	parsed, err := url.Parse(remoteURL)
 	if err != nil {
-		return "", fmt.Errorf("parse remote URL: %w", err)
+		return "", errors.New("invalid remote CDP URL")
 	}
-	if parsed.Scheme == "ws" || parsed.Scheme == "wss" {
-		// A path or query selects an already-resolved browser endpoint. This is
-		// the shape used by hosted CDP providers and must not be rewritten into
-		// an unauthenticated /json/version discovery request.
-		if parsed.RawQuery != "" || (parsed.Path != "" && parsed.Path != "/") {
-			return remoteURL, nil
-		}
+	// A path or query selects an already-resolved browser endpoint.
+	if isDirectCDPEndpoint(parsed) {
+		return remoteURL, nil
 	}
 
 	host := parsed.Hostname()
@@ -360,7 +359,7 @@ func resolveRemoteCDP(remoteURL string) (string, error) {
 	// Chrome returns ws://127.0.0.1/... but we need ws://<container-IP>:<port>/...
 	wsURL, err := url.Parse(ver.WebSocketDebuggerURL)
 	if err != nil {
-		return "", fmt.Errorf("parse webSocketDebuggerUrl: %w", err)
+		return "", errors.New("invalid webSocketDebuggerUrl in /json/version response")
 	}
 	wsURL.Host = net.JoinHostPort(ip, port)
 	return wsURL.String(), nil

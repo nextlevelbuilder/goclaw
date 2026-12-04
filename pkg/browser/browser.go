@@ -174,10 +174,9 @@ func (m *Manager) probeBackendLocked() Backend {
 	if err != nil {
 		return BackendChrome
 	}
-	if parsed.RawQuery != "" || (parsed.Path != "" && parsed.Path != "/") {
-		// Hosted CDP URLs already identify a Chrome browser and commonly carry
-		// credentials. Do not discard the path/query or probe an unauthenticated
-		// host-root discovery endpoint.
+	if isDirectCDPEndpoint(parsed) {
+		// Direct endpoints have no separate discovery URL. Choose Lightpanda
+		// explicitly when its endpoint is supplied in this form.
 		return BackendChrome
 	}
 	host := parsed.Hostname()
