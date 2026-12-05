@@ -233,3 +233,41 @@ func TestOllamaChatStream_NoRetryAfterChunkEmitted(t *testing.T) {
 	assert.Equal(t, int32(1), calls.Load(), "chat requests")
 	assert.Equal(t, "Hel", got)
 }
+
+func TestOllamaProvider_WithAPIKeySendsBearerAuth(t *testing.T) {
+	var showAuth, chatAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/show":
+			showAuth = r.Header.Get("Authorization")
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"model_info":{"llama.context_length":32768}}`)
+		case "/api/chat":
+			chatAuth = r.Header.Get("Authorization")
+			w.Header().Set("Content-Type", "application/x-ndjson")
+			_, _ = io.WriteString(w, `{"model":"m","message":{"role":"assistant","content":"ok"},"done":true}`+"\n")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	p := NewOllamaProvider("ollama-cloud", srv.URL, "m", nil, nil).WithAPIKey("ollama-secret-key")
+	resp, err := p.Chat(context.Background(), ChatRequest{
+		Messages: []Message{{Role: "user", Content: "hi"}},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "ok", resp.Content)
+	assert.Equal(t, "Bearer ollama-secret-key", showAuth, "/api/show Authorization header")
+	assert.Equal(t, "Bearer ollama-secret-key", chatAuth, "/api/chat Authorization header")
+
+	// Empty API key must not attach an Authorization header.
+	showAuth, chatAuth = "", ""
+	pNoKey := NewOllamaProvider("ollama", srv.URL, "m", nil, nil).WithAPIKey("")
+	_, err = pNoKey.Chat(context.Background(), ChatRequest{
+		Messages: []Message{{Role: "user", Content: "hi"}},
+	})
+	require.NoError(t, err)
+	assert.Empty(t, showAuth, "/api/show should have no Authorization header without key")
+	assert.Empty(t, chatAuth, "/api/chat should have no Authorization header without key")
+}

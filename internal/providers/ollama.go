@@ -23,6 +23,8 @@ type OllamaProvider struct {
 	defaultModel string
 	apiKey       string
 	numCtx       *int
+	parsedURL    *url.URL
+	httpClient   *http.Client
 	client       *ollamaapi.Client
 	retryConfig  RetryConfig
 
@@ -66,10 +68,46 @@ func NewOllamaProvider(name, apiBase, defaultModel string, numCtx *int, httpClie
 		apiBase:      base,
 		defaultModel: defaultModel,
 		numCtx:       numCtx,
+		parsedURL:    parsedURL,
+		httpClient:   httpClient,
 		client:       ollamaapi.NewClient(parsedURL, httpClient),
 		retryConfig:  DefaultRetryConfig(),
 		ctxCache:     make(map[string]int),
 	}
+}
+
+// bearerAuthTransport wraps an http.RoundTripper to inject an Authorization: Bearer header.
+type bearerAuthTransport struct {
+	base   http.RoundTripper
+	apiKey string
+}
+
+func (t *bearerAuthTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	clone := req.Clone(req.Context())
+	clone.Header.Set("Authorization", "Bearer "+t.apiKey)
+	base := t.base
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	return base.RoundTrip(clone)
+}
+
+// WithAPIKey configures a Bearer token sent as the Authorization header on all
+// Ollama requests (/api/chat and /api/show). An empty key leaves requests
+// unauthenticated.
+func (p *OllamaProvider) WithAPIKey(apiKey string) *OllamaProvider {
+	p.apiKey = apiKey
+	client := p.httpClient
+	if apiKey != "" {
+		c := *p.httpClient
+		c.Transport = &bearerAuthTransport{
+			base:   p.httpClient.Transport,
+			apiKey: apiKey,
+		}
+		client = &c
+	}
+	p.client = ollamaapi.NewClient(p.parsedURL, client)
+	return p
 }
 
 // resolveNumCtx returns the context window to request for a given model.
