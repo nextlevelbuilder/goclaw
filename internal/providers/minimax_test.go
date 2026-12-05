@@ -9,7 +9,14 @@ import (
 	"testing"
 )
 
-func TestMiniMaxFlashSerializedRequests(t *testing.T) {
+func TestMiniMaxAdaptiveSerializedRequests(t *testing.T) {
+	for _, model := range []string{"MiniMax-M3.1-Flash", "MiniMax-M4"} {
+		t.Run(model, func(t *testing.T) { testMiniMaxSerializedRequests(t, model) })
+	}
+}
+
+func testMiniMaxSerializedRequests(t *testing.T, model string) {
+	t.Helper()
 	for _, stream := range []bool{false, true} {
 		for _, effort := range []string{"", "low", "medium", "high", "xhigh", "max", "off", "none", "invalid"} {
 			t.Run(effort+map[bool]string{false: "/chat", true: "/stream"}[stream], func(t *testing.T) {
@@ -29,7 +36,7 @@ func TestMiniMaxFlashSerializedRequests(t *testing.T) {
 					}
 				}))
 				t.Cleanup(server.Close)
-				p := NewOpenAIProvider("minimax", "test-token", server.URL+"/v1", "MiniMax-M3.1-Flash")
+				p := NewOpenAIProvider("minimax", "test-token", server.URL+"/v1", model)
 				p.WithProviderType("minimax_native")
 				p.WithMiddlewares(func(body map[string]any, _ MiddlewareConfig) map[string]any {
 					body["service_tier"] = "priority"
@@ -54,14 +61,14 @@ func TestMiniMaxFlashSerializedRequests(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if captured["model"] != "MiniMax-M3.1-Flash" || captured["stream"] != stream {
+				if captured["model"] != model || captured["stream"] != stream {
 					t.Fatalf("model/stream = %#v", captured)
 				}
 				if _, exists := captured["service_tier"]; exists {
 					t.Fatal("service_tier leaked after middleware")
 				}
 				if _, exists := captured["thinking"]; exists {
-					t.Fatal("Flash must use adaptive reasoning, not a thinking switch")
+					t.Fatal("model must use adaptive reasoning, not a thinking switch")
 				}
 				switch effort {
 				case "low", "medium", "high", "xhigh", "max":
@@ -106,26 +113,28 @@ func TestMiniMaxSavedModelsAndEndpointIsolation(t *testing.T) {
 		}
 	}
 	for _, base := range []string{"https://openrouter.ai/api/v1", "https://api.minimax.io.example.com/v1", "https://example.com/minimax"} {
-		p := NewOpenAIProvider("minimax", "key", base, "MiniMax-M3.1-Flash")
-		if p.isMiniMaxEndpoint() {
-			t.Fatalf("unrelated endpoint matched: %s", base)
-		}
-		body := p.buildRequestBody(p.DefaultModel(), ChatRequest{
-			Messages: []Message{
-				{Role: "assistant", Thinking: "internal reasoning"},
-				{Role: "user", Content: "continue"},
-			},
-			Options: map[string]any{OptThinkingLevel: "max"},
-		}, false)
-		if _, exists := body[OptReasoningEffort]; exists {
-			t.Fatalf("native effort leaked to %s", base)
-		}
-		messages := body["messages"].([]map[string]any)
-		if _, exists := messages[0]["reasoning_content"]; exists {
-			t.Fatalf("native assistant reasoning leaked to %s", base)
+		for _, model := range []string{"MiniMax-M3.1-Flash", "MiniMax-M4", "minimax/minimax-m4"} {
+			p := NewOpenAIProvider("minimax", "key", base, model)
+			if p.isMiniMaxEndpoint() {
+				t.Fatalf("unrelated endpoint matched: %s", base)
+			}
+			body := p.buildRequestBody(p.DefaultModel(), ChatRequest{
+				Messages: []Message{
+					{Role: "assistant", Thinking: "internal reasoning"},
+					{Role: "user", Content: "continue"},
+				},
+				Options: map[string]any{OptThinkingLevel: "max"},
+			}, false)
+			if _, exists := body[OptReasoningEffort]; exists {
+				t.Fatalf("native effort leaked to %s", base)
+			}
+			messages := body["messages"].([]map[string]any)
+			if _, exists := messages[0]["reasoning_content"]; exists {
+				t.Fatalf("native assistant reasoning leaked to %s", base)
+			}
 		}
 	}
-	for _, base := range []string{"https://api.minimax.io/v1", "https://api.minimaxi.com/v1"} {
+	for _, base := range []string{"https://api.minimax.io/v1", "https://api.minimaxi.com/v1", "https://api.minimax.cn/v1"} {
 		p := NewOpenAIProvider("custom-name", "key", base, "MiniMax-M3.1-Flash")
 		if !p.isMiniMaxEndpoint() {
 			t.Fatalf("native endpoint not matched: %s", base)

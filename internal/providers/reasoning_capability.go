@@ -32,6 +32,7 @@ type reasoningCapabilityEntry struct {
 // stay out of Levels until their capability rollout explicitly enables them.
 var reasoningCapabilityEntries = []reasoningCapabilityEntry{
 	{id: "minimax-m3.1-flash", capability: ReasoningCapability{Levels: []string{"low", "medium", "high", "xhigh", "max"}, DefaultEffort: "max"}},
+	{id: "minimax-m4", capability: ReasoningCapability{Levels: []string{"low", "medium", "high", "xhigh", "max"}, DefaultEffort: "max"}},
 	{id: "gpt-6.1-sol", capability: ReasoningCapability{Levels: []string{"low", "medium", "high", "xhigh"}, DefaultEffort: "low"}},
 	{id: "gpt-6.1-terra", capability: ReasoningCapability{Levels: []string{"low", "medium", "high", "xhigh"}, DefaultEffort: "low"}},
 	{id: "gpt-6-astra", capability: ReasoningCapability{Levels: []string{"low", "medium", "high", "xhigh"}, DefaultEffort: "low"}},

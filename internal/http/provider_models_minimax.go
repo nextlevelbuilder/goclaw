@@ -8,7 +8,7 @@ import "strings"
 func currentMiniMaxTextModels(models []ModelInfo) []ModelInfo {
 	result := make([]ModelInfo, 0, len(models))
 	var slots []int
-	var flash, m3 []ModelInfo
+	var flash, m4, m3 []ModelInfo
 	for _, model := range models {
 		id := strings.ToLower(model.ID)
 		if slash := strings.LastIndexByte(id, '/'); slash >= 0 {
@@ -24,6 +24,8 @@ func currentMiniMaxTextModels(models []ModelInfo) []ModelInfo {
 		switch id {
 		case "minimax-m3.1-flash", "minimax-m3.1-flash:free":
 			flash = append(flash, model)
+		case "minimax-m4":
+			m4 = append(m4, model)
 		case "minimax-m3":
 			m3 = append(m3, model)
 		default:
@@ -33,7 +35,7 @@ func currentMiniMaxTextModels(models []ModelInfo) []ModelInfo {
 		result = append(result, model)
 	}
 	// Reorder only the MiniMax slots, preserving other vendors and media.
-	for i, model := range append(flash, m3...) {
+	for i, model := range append(append(flash, m4...), m3...) {
 		result[slots[i]] = model
 	}
 	return result

@@ -16,9 +16,11 @@ import (
 
 func (p *OpenAIProvider) doRequest(ctx context.Context, body any) (io.ReadCloser, error) {
 	// Apply after request middleware: fast mode can otherwise reintroduce a
-	// service tier that the direct Flash API does not accept.
-	if payload, ok := body.(map[string]any); ok && p.isMiniMaxEndpoint() && payload["model"] == "MiniMax-M3.1-Flash" {
-		delete(payload, "service_tier")
+	// service tier that adaptive MiniMax models do not accept.
+	if payload, ok := body.(map[string]any); ok && p.isMiniMaxEndpoint() {
+		if model, _ := payload["model"].(string); miniMaxSupportsReasoningEffort(model) {
+			delete(payload, "service_tier")
+		}
 	}
 	data, err := json.Marshal(body)
 	if err != nil {
