@@ -4,11 +4,47 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"strings"
+	"time"
 )
 
 func (p *AnthropicProvider) ChatStream(ctx context.Context, req ChatRequest, onChunk func(StreamChunk)) (*ChatResponse, error) {
+	cfg := p.retryConfig
+	if cfg.Attempts <= 0 {
+		cfg.Attempts = 1
+	}
+
+	var lastErr error
+	for attempt := 1; attempt <= cfg.Attempts; attempt++ {
+		result, emitted, err := p.chatStreamOnce(ctx, req, onChunk)
+		if err == nil {
+			return result, nil
+		}
+		lastErr = err
+
+		// Anthropic can accept the request (HTTP 200) and then report a transient
+		// failure such as overloaded_error as an SSE `error` event. Retry those only
+		// while nothing user-visible has been streamed yet, so text/thinking chunks
+		// are never duplicated.
+		if emitted || !IsRetryableError(err) || attempt == cfg.Attempts {
+			return result, err
+		}
+
+		delay := computeDelay(cfg, attempt, err)
+		if hook := retryHookFromContext(ctx); hook != nil {
+			hook(attempt, cfg.Attempts, err)
+		}
+		select {
+		case <-ctx.Done():
+			return result, ctx.Err()
+		case <-time.After(delay):
+		}
+	}
+
+	return nil, lastErr
+}
+
+func (p *AnthropicProvider) chatStreamOnce(ctx context.Context, req ChatRequest, onChunk func(StreamChunk)) (*ChatResponse, bool, error) {
 	model := resolveAnthropicModel(req.Model, p.defaultModel, p.registry)
 	// stripThinking: when true, drop reasoning tokens from user-visible output.
 	// Billing counters (thinkingChars → Usage.ThinkingTokens) and tool-passback
@@ -19,18 +55,25 @@ func (p *AnthropicProvider) ChatStream(ctx context.Context, req ChatRequest, onC
 	body := p.buildRequestBody(model, req, true)
 	body = ApplyMiddlewares(body, p.middlewares, p.middlewareConfig(model, req))
 
-	// Retry only the connection phase; once streaming starts, no retry.
-	respBody, err := RetryDo(ctx, p.retryConfig, func() (io.ReadCloser, error) {
-		return p.doRequest(ctx, body)
-	})
+	respBody, err := p.doRequest(ctx, body)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	// Wrap respBody so ctx cancellation closes the socket, unblocking bufio.Scanner.
 	cb := NewCtxBody(ctx, respBody)
 	defer cb.Close()
 
 	result := &ChatResponse{FinishReason: "stop"}
+	emitted := false
+	if onChunk != nil {
+		userOnChunk := onChunk
+		onChunk = func(chunk StreamChunk) {
+			if chunk.Content != "" || chunk.Thinking != "" {
+				emitted = true
+			}
+			userOnChunk(chunk)
+		}
+	}
 	// Accumulate raw JSON fragments for each tool call by index
 	toolCallJSON := make(map[int]string)
 
@@ -51,7 +94,7 @@ func (p *AnthropicProvider) ChatStream(ctx context.Context, req ChatRequest, onC
 	sse := NewSSEScanner(cb)
 	for sse.Next() {
 		if ctx.Err() != nil {
-			return nil, ctx.Err()
+			return nil, emitted, ctx.Err()
 		}
 		data := sse.Data()
 
@@ -167,7 +210,7 @@ func (p *AnthropicProvider) ChatStream(ctx context.Context, req ChatRequest, onC
 		case "error":
 			var ev anthropicErrorEvent
 			if err := json.Unmarshal([]byte(data), &ev); err == nil {
-				return nil, fmt.Errorf("anthropic stream error: %s: %s", ev.Error.Type, ev.Error.Message)
+				return nil, emitted, fmt.Errorf("anthropic stream error: %s: %s", ev.Error.Type, ev.Error.Message)
 			}
 
 		case "message_stop":
@@ -176,7 +219,7 @@ func (p *AnthropicProvider) ChatStream(ctx context.Context, req ChatRequest, onC
 	}
 
 	if err := sse.Err(); err != nil {
-		return result, fmt.Errorf("anthropic stream read error: %w", err)
+		return result, emitted, fmt.Errorf("anthropic stream read error: %w", err)
 	}
 
 	// Parse accumulated tool call JSON arguments
@@ -211,5 +254,5 @@ func (p *AnthropicProvider) ChatStream(ctx context.Context, req ChatRequest, onC
 		onChunk(StreamChunk{Done: true})
 	}
 
-	return result, nil
+	return result, emitted, nil
 }

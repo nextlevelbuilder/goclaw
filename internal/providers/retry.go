@@ -94,6 +94,9 @@ func IsRetryableError(err error) bool {
 		strings.Contains(errStr, "EOF") ||
 		strings.Contains(lowerErr, "timeout") ||
 		strings.Contains(lowerErr, "rate limit") ||
+		// Anthropic SSE `error` events carry the error type, not an HTTP status.
+		strings.Contains(lowerErr, "rate_limit_error") ||
+		strings.Contains(lowerErr, "overloaded_error") ||
 		strings.Contains(lowerErr, "429") ||
 		(strings.Contains(lowerErr, "response failed") && strings.Contains(lowerErr, "retry")) ||
 		strings.Contains(lowerErr, "while processing your request") {
