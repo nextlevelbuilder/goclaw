@@ -24,14 +24,12 @@ func bailianModels() []ModelInfo {
 	}
 }
 
-// minimaxModels returns a hardcoded list of MiniMax models.
-// MiniMax does not expose a /v1/models endpoint.
+// minimaxModels returns the local catalog for the native MiniMax provider.
 func minimaxModels() []ModelInfo {
 	return []ModelInfo{
 		// Chat / text
-		{ID: store.MiniMaxDefaultModel, Name: "MiniMax M3.1 Flash", Reasoning: &providers.ReasoningCapability{
-			Levels: []string{"low", "medium", "high", "xhigh", "max"}, DefaultEffort: "max",
-		}},
+		{ID: store.MiniMaxDefaultModel, Name: "MiniMax M3.1 Flash", Reasoning: providers.LookupReasoningCapability(store.MiniMaxDefaultModel)},
+		{ID: "MiniMax-M4", Name: "MiniMax M4", Reasoning: providers.LookupReasoningCapability("MiniMax-M4")},
 		{ID: "MiniMax-M3", Name: "MiniMax M3"},
 		// Image generation
 		{ID: "MiniMax-H3-Image", Name: "MiniMax H3 Image"},
