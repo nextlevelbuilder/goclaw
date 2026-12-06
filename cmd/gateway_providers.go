@@ -77,6 +77,17 @@ func registerProviders(registry *providers.Registry, cfg *config.Config, modelRe
 		slog.Info("registered provider", "name", "requesty")
 	}
 
+	if cfg.Providers.ImpactRelay.APIKey != "" {
+		base := cfg.Providers.ImpactRelay.APIBase
+		if base == "" {
+			base = store.ImpactRelayDefaultAPIBase
+		}
+		prov := providers.NewOpenAIProvider("impact_relay", cfg.Providers.ImpactRelay.APIKey, base, store.ImpactRelayDefaultModel)
+		prov.WithProviderType(store.ProviderImpactRelay)
+		registry.Register(prov)
+		slog.Info("registered provider", "name", "impact_relay")
+	}
+
 	if cfg.Providers.OpenRouter.APIKey != "" {
 		orProv := providers.NewOpenAIProvider("openrouter", cfg.Providers.OpenRouter.APIKey, "https://openrouter.ai/api/v1", "anthropic/claude-sonnet-5.5")
 		orProv.WithSiteInfo("https://goclaw.sh", "GoClaw")
@@ -517,6 +528,11 @@ func openAIProviderDefaults(providerType, apiBase string) (string, string) {
 			apiBase = store.RequestyDefaultAPIBase
 		}
 		return apiBase, store.RequestyDefaultModel
+	case store.ProviderImpactRelay:
+		if apiBase == "" {
+			apiBase = store.ImpactRelayDefaultAPIBase
+		}
+		return apiBase, store.ImpactRelayDefaultModel
 	default:
 		return apiBase, ""
 	}

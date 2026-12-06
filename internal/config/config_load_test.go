@@ -445,6 +445,51 @@ func TestLoad_RequestyProviderFromFileAndEnv(t *testing.T) {
 	}
 }
 
+func TestLoad_ImpactRelayProviderFromFileAndEnv(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json5")
+	if err := os.WriteFile(cfgPath, []byte(`{
+		"providers": {
+			"impact_relay": {
+				"api_key": "file-key",
+				"api_base": "https://file.example.com/v1"
+			}
+		}
+	}`), 0644); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	cfg, err := Load(cfgPath)
+	if err != nil {
+		t.Fatalf("load error: %v", err)
+	}
+	if cfg.Providers.ImpactRelay.APIKey != "file-key" {
+		t.Fatalf("API key = %q, want the config file value", cfg.Providers.ImpactRelay.APIKey)
+	}
+	if got := cfg.Providers.APIBaseForType("impact_relay"); got != "https://file.example.com/v1" {
+		t.Fatalf("APIBaseForType = %q, want the config file value", got)
+	}
+	if !cfg.HasAnyProvider() {
+		t.Fatal("HasAnyProvider() = false, want true with an Impact Relay key")
+	}
+
+	t.Setenv("GOCLAW_IMPACT_RELAY_API_KEY", "env-key")
+	t.Setenv("GOCLAW_IMPACT_RELAY_BASE_URL", "https://env.example.com/v1")
+	cfg, err = Load(cfgPath)
+	if err != nil {
+		t.Fatalf("load error: %v", err)
+	}
+	if cfg.Providers.ImpactRelay.APIKey != "env-key" {
+		t.Fatalf("API key = %q, want GOCLAW_IMPACT_RELAY_API_KEY override", cfg.Providers.ImpactRelay.APIKey)
+	}
+	if cfg.Providers.ImpactRelay.APIBase != "https://env.example.com/v1" {
+		t.Fatalf("API base = %q, want GOCLAW_IMPACT_RELAY_BASE_URL override", cfg.Providers.ImpactRelay.APIBase)
+	}
+	if masked := cfg.MaskedCopy(); masked.Providers.ImpactRelay.APIKey == "env-key" {
+		t.Fatal("MaskedCopy() left the Impact Relay API key unmasked")
+	}
+}
+
 // --- Allowed origins from JSON5 ---
 
 func TestLoad_AllowedOrigins_JSON5(t *testing.T) {
