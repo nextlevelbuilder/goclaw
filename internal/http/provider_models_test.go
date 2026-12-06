@@ -479,6 +479,16 @@ func TestOpenAIModelsAPIBaseDefaultsRequesty(t *testing.T) {
 	}
 }
 
+func TestOpenAIModelsAPIBaseDefaultsImpactRelay(t *testing.T) {
+	if got := openAIModelsAPIBase(store.ProviderImpactRelay, ""); got != store.ImpactRelayDefaultAPIBase {
+		t.Fatalf("Impact Relay default api base = %q, want %q", got, store.ImpactRelayDefaultAPIBase)
+	}
+	base, model := openAIProviderDefaults(store.ProviderImpactRelay, "")
+	if base != store.ImpactRelayDefaultAPIBase || model != store.ImpactRelayDefaultModel {
+		t.Fatalf("openAIProviderDefaults = (%q, %q), want (%q, %q)", base, model, store.ImpactRelayDefaultAPIBase, store.ImpactRelayDefaultModel)
+	}
+}
+
 func TestProvidersHandlerListProviderModelsAIMLAPIUsesCuratedCatalog(t *testing.T) {
 	token := setupProvidersAdminToken(t)
 	providerStore := newMockProviderStore()
