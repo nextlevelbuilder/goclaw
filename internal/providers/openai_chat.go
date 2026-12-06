@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"time"
 )
 
 func (p *OpenAIProvider) Chat(ctx context.Context, req ChatRequest) (*ChatResponse, error) {
@@ -61,6 +62,39 @@ func (p *OpenAIProvider) chatRequestFn(ctx context.Context, body map[string]any,
 }
 
 func (p *OpenAIProvider) ChatStream(ctx context.Context, req ChatRequest, onChunk func(StreamChunk)) (*ChatResponse, error) {
+	cfg := p.retryConfig
+	if cfg.Attempts <= 0 {
+		cfg.Attempts = 1
+	}
+
+	for attempt := 1; ; attempt++ {
+		result, retryable, err := p.chatStreamOnce(ctx, req, onChunk)
+		// OpenAI-compatible upstreams (OpenRouter, DeepSeek, Groq...) can accept
+		// the request (HTTP 200) and then report a transient failure such as a
+		// rate limit as an in-stream "error" payload. The connection phase is
+		// already retried by RetryDo; here we retry only those in-stream errors,
+		// and only while nothing user-visible has been streamed yet, so
+		// text/thinking chunks are never duplicated.
+		if err == nil || !retryable || !IsRetryableError(err) || attempt >= cfg.Attempts {
+			return result, err
+		}
+
+		delay := computeDelay(cfg, attempt, err)
+		if hook := retryHookFromContext(ctx); hook != nil {
+			hook(attempt, cfg.Attempts, err)
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(delay):
+		}
+	}
+}
+
+// chatStreamOnce performs a single streaming request. The returned bool reports
+// whether a failure arrived as an in-stream error payload before any
+// user-visible content was emitted, i.e. whether the stream can safely be retried.
+func (p *OpenAIProvider) chatStreamOnce(ctx context.Context, req ChatRequest, onChunk func(StreamChunk)) (*ChatResponse, bool, error) {
 	model := p.resolveModel(req.Model)
 	// stripThinking suppresses user-visible reasoning while leaving
 	// Usage.ThinkingTokens untouched (the usage chunk below still records it).
@@ -83,13 +117,23 @@ func (p *OpenAIProvider) ChatStream(ctx context.Context, req ChatRequest, onChun
 		}
 	}
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	// Wrap respBody so ctx cancellation closes the socket, unblocking bufio.Scanner.
 	cb := NewCtxBody(ctx, respBody)
 	defer cb.Close()
 
 	result := &ChatResponse{FinishReason: "stop"}
+	emitted := false
+	if onChunk != nil {
+		userOnChunk := onChunk
+		onChunk = func(chunk StreamChunk) {
+			if chunk.Content != "" || chunk.Thinking != "" {
+				emitted = true
+			}
+			userOnChunk(chunk)
+		}
+	}
 	accumulators := make(map[int]*toolCallAccumulator)
 	normalizer := newControlOutputNormalizer(req.Tools)
 	var textToolCalls []ToolCall
@@ -106,7 +150,7 @@ func (p *OpenAIProvider) ChatStream(ctx context.Context, req ChatRequest, onChun
 		// The HTTP status is already 200 once streaming starts, so upstream
 		// failures arrive as an "error" payload in the stream itself.
 		if msg := streamErrorMessage(chunk.Error); msg != "" {
-			return nil, fmt.Errorf("%s: stream error: %s", p.name, msg)
+			return nil, !emitted, fmt.Errorf("%s: stream error: %s", p.name, msg)
 		}
 
 		// Usage chunk often has empty choices — extract usage before skipping.
@@ -199,7 +243,7 @@ func (p *OpenAIProvider) ChatStream(ctx context.Context, req ChatRequest, onChun
 
 	// Check for scanner errors (timeout, connection reset, etc.)
 	if err := sse.Err(); err != nil {
-		return result, fmt.Errorf("%s: stream read error: %w", p.name, err)
+		return result, false, fmt.Errorf("%s: stream read error: %w", p.name, err)
 	}
 
 	// Parse accumulated tool call arguments.
@@ -242,7 +286,7 @@ func (p *OpenAIProvider) ChatStream(ctx context.Context, req ChatRequest, onChun
 		onChunk(StreamChunk{Done: true})
 	}
 
-	return result, nil
+	return result, false, nil
 }
 
 const maxToolCallIDLen = 40
