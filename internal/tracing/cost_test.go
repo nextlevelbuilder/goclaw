@@ -233,3 +233,33 @@ func TestCalculateCostFromUsagePricingIgnoresUnpricedRequestTelemetry(t *testing
 		t.Fatalf("cost = %.9f, want 0.002", got)
 	}
 }
+
+func TestCalculateCost_PromptIncludesCachedSegments(t *testing.T) {
+	pricing := &config.ModelPricing{
+		InputPerMillion:     1.0,
+		CacheReadPerMillion: 0.1,
+	}
+	usage := &providers.Usage{
+		PromptTokens:                      1000,
+		CacheReadTokens:                   800,
+		PromptTokensIncludeCachedSegments: true,
+	}
+	// 200 uncached * 1/M + 800 cached * 0.1/M = 0.0002 + 0.00008 = 0.00028
+	if got := CalculateCost(pricing, usage); !floatEquals(got, 0.00028) {
+		t.Errorf("got %v, want 0.00028", got)
+	}
+}
+
+func TestCalculateCost_PromptIncludesCachedSegments_NoCacheRate(t *testing.T) {
+	// Without a cache rate the cached share stays billed at the input rate
+	// rather than becoming free.
+	pricing := &config.ModelPricing{InputPerMillion: 1.0}
+	usage := &providers.Usage{
+		PromptTokens:                      1000,
+		CacheReadTokens:                   800,
+		PromptTokensIncludeCachedSegments: true,
+	}
+	if got := CalculateCost(pricing, usage); !floatEquals(got, 0.001) {
+		t.Errorf("got %v, want 0.001", got)
+	}
+}
