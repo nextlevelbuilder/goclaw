@@ -34,6 +34,8 @@ func TestIsRetryableError(t *testing.T) {
 		{"timeout_string", errors.New("i/o timeout"), true},
 		{"codex_retry_guidance", errors.New("codex: response failed: An error occurred while processing your request. You can retry your request, or contact us through our help center."), true},
 		{"codex_rate_limit_wording", errors.New("codex: response failed: rate limit exceeded"), true},
+		{"codex_response_failed_overloaded", errors.New("codex: response failed: Our servers are currently overloaded. Please try again later."), true},
+		{"codex_stream_error_server_is_overloaded", errors.New("codex: stream error: server_is_overloaded"), true},
 		{"anthropic_stream_overloaded", errors.New("anthropic stream error: overloaded_error: Overloaded"), true},
 		{"anthropic_stream_rate_limit", errors.New("anthropic stream error: rate_limit_error: Number of request tokens has exceeded your per-minute rate limit"), true},
 		{"anthropic_stream_invalid_request", errors.New("anthropic stream error: invalid_request_error: prompt is too long"), false},
