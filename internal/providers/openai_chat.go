@@ -102,7 +102,7 @@ func (p *OpenAIProvider) chatStreamOnce(ctx context.Context, req ChatRequest, on
 	body := p.buildRequestBody(model, req, true)
 	body = ApplyMiddlewares(body, p.middlewares, p.middlewareConfig(model, req))
 
-	// Retry only the connection phase; once streaming starts, no retry.
+	// RetryDo covers the connection phase; pre-output in-stream errors are retried by ChatStream.
 	respBody, err := RetryDo(ctx, p.retryConfig, func() (io.ReadCloser, error) {
 		return p.doRequest(ctx, body)
 	})
