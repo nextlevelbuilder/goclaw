@@ -47,7 +47,7 @@ var videoProviderPriority = []string{"gemini", "openrouter"}
 
 // videoModelDefaults maps provider names to preferred video-capable models.
 var videoModelDefaults = map[string]string{
-	"gemini":     "gemini-2.5-flash",
+	"gemini":     providers.GeminiDefaultModel,
 	"openrouter": "google/gemini-2.5-flash",
 }
 

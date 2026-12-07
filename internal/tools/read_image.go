@@ -53,7 +53,7 @@ var visionProviderPriority = []string{"openrouter", "gemini", "anthropic", "clau
 // Empty string lets the provider pick its own default model.
 var visionModelDefaults = map[string]string{
 	"openrouter": "google/gemini-2.5-flash-image",
-	"gemini":     "gemini-2.5-flash",
+	"gemini":     providers.GeminiDefaultModel,
 	"anthropic":  "",
 	"claude-cli": "",
 	"dashscope":  "qwen3-vl",
