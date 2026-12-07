@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 // markdownToWhatsApp converts Markdown-formatted LLM output to WhatsApp's native
@@ -123,6 +124,12 @@ func chunkText(text string, maxLen int) []string {
 		}
 		// Find the best split point: paragraph > line > space > hard cut.
 		cutAt := maxLen
+		for cutAt > 0 && !utf8.RuneStart(text[cutAt]) {
+			cutAt--
+		}
+		if cutAt == 0 {
+			cutAt = maxLen // maxLen shorter than one rune; keep making progress
+		}
 		if idx := strings.LastIndex(text[:maxLen], "\n\n"); idx > 0 {
 			cutAt = idx
 		} else if idx := strings.LastIndex(text[:maxLen], "\n"); idx > 0 {

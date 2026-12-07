@@ -3,6 +3,7 @@ package whatsapp
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // --- chunkText ---
@@ -85,6 +86,23 @@ func TestChunkText_HardCut(t *testing.T) {
 	joined := strings.Join(got, "")
 	if joined != text {
 		t.Errorf("hard-cut lost content: joined=%q, want=%q", joined, text)
+	}
+}
+
+func TestChunkText_HardCutKeepsRunesIntact(t *testing.T) {
+	// CJK text has no spaces, and byte 4096 falls inside a 3-byte rune.
+	text := strings.Repeat("好", 2000)
+	got := chunkText(text, maxMessageLen)
+	for i, chunk := range got {
+		if !utf8.ValidString(chunk) {
+			t.Errorf("chunk %d is not valid UTF-8", i)
+		}
+		if len(chunk) > maxMessageLen {
+			t.Errorf("chunk %d has %d bytes, max %d", i, len(chunk), maxMessageLen)
+		}
+	}
+	if strings.Join(got, "") != text {
+		t.Error("hard cut lost or altered content")
 	}
 }
 
