@@ -308,7 +308,7 @@ type ProvidersConfig struct {
 
 // VertexConfig configures Google Cloud Vertex AI.
 // Credentials precedence: APIKey (inline JSON) > CredentialsFile (path) > ADC (both empty).
-// ProjectID and Region are required; Model optional (defaults to google/gemini-2.0-flash-001).
+// ProjectID and Region are required; Model optional (defaults to google/gemini-3.8-flash).
 type VertexConfig struct {
 	APIKey          string `json:"api_key,omitempty"`          // service account JSON inline (secret — never persist in config.json)
 	CredentialsFile string `json:"credentials_file,omitempty"` // path to service account JSON file
