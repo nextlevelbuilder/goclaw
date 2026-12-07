@@ -22,7 +22,9 @@ const (
 	GeminiDefaultModel = "gemini-3.6-flash"
 
 	// VertexDefaultModel is the default Gemini model id (Vertex requires the "google/" prefix).
-	VertexDefaultModel = "google/gemini-2.0-flash-001"
+	// Kept separate from GeminiDefaultModel: Vertex retires models on its own
+	// schedule (gemini-3.6-flash retires on Vertex on 2027-01-28; gemini-3.8-flash is GA until at least 2027-09-02).
+	VertexDefaultModel = "google/gemini-3.8-flash"
 
 	// VertexDefaultScope is the OAuth2 scope for Vertex AI access.
 	VertexDefaultScope = "https://www.googleapis.com/auth/cloud-platform"
@@ -55,7 +57,7 @@ type VertexConfig struct {
 	// which would let remote admins exfiltrate arbitrary readable files via crafted settings.
 	ProjectID       string // required — GCP project ID (6-30 chars, lowercase letters/digits/hyphens, must start with a letter)
 	Region          string // required — GCP region (e.g. "us-central1", "asia-southeast1")
-	DefaultModel    string // e.g. "google/gemini-2.0-flash-001"; defaults to VertexDefaultModel
+	DefaultModel    string // e.g. "google/gemini-3.8-flash"; defaults to VertexDefaultModel
 	APIBaseOverride string // optional — explicit base URL; defaults to computed from project+region
 }
 
