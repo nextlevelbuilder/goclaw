@@ -271,26 +271,11 @@ func (c *Channel) Send(ctx context.Context, msg bus.OutboundMessage) (err error)
 	if pID, ok := c.placeholders.Load(placeholderKey); ok {
 		c.placeholders.Delete(placeholderKey)
 		if msgID, ok := pID.(string); ok {
-			const maxLen = 2000
-			editContent := content
-			remaining := ""
+			chunks := channels.ChunkMarkdown(content, 2000)
 
-			if len(editContent) > maxLen {
-				// Break at a newline if possible
-				cutAt := maxLen
-				if idx := lastIndexByte(content[:maxLen], '\n'); idx > maxLen/2 {
-					cutAt = idx + 1
-				}
-				editContent = content[:cutAt]
-				remaining = content[cutAt:]
-			}
-
-			if _, editErr := c.session.ChannelMessageEdit(channelID, msgID, editContent); editErr == nil {
+			if _, editErr := c.session.ChannelMessageEdit(channelID, msgID, chunks[0]); editErr == nil {
 				// Send remaining content as follow-up messages
-				if remaining != "" {
-					return c.sendChunked(channelID, remaining)
-				}
-				return nil
+				return c.sendChunks(channelID, chunks[1:])
 			} else {
 				slog.Warn("discord: placeholder edit failed, sending new message",
 					"channel_id", channelID, "placeholder_id", msgID, "error", editErr)
@@ -308,23 +293,18 @@ func (c *Channel) Send(ctx context.Context, msg bus.OutboundMessage) (err error)
 func (c *Channel) sendChunked(channelID, content string) error {
 	const maxLen = 2000
 
-	for _, chunk := range channels.ChunkMarkdown(content, maxLen) {
+	return c.sendChunks(channelID, channels.ChunkMarkdown(content, maxLen))
+}
+
+// sendChunks sends already-split chunks as consecutive messages.
+func (c *Channel) sendChunks(channelID string, chunks []string) error {
+	for _, chunk := range chunks {
 		if _, err := c.session.ChannelMessageSend(channelID, chunk); err != nil {
 			return fmt.Errorf("send discord message: %w", err)
 		}
 	}
 
 	return nil
-}
-
-// lastIndexByte returns the last index of byte c in s, or -1.
-func lastIndexByte(s string, c byte) int {
-	for i := len(s) - 1; i >= 0; i-- {
-		if s[i] == c {
-			return i
-		}
-	}
-	return -1
 }
 
 func (c *Channel) currentTypingCtrl(channelID string) *typing.Controller {
