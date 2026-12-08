@@ -634,6 +634,43 @@ func TestFiveConsecutive5xxLeadsToDead(t *testing.T) {
 	}
 }
 
+// TestFifth429LeadsToDead verifies the MaxAttempts cap also applies to 429 responses.
+func TestFifth429LeadsToDead(t *testing.T) {
+	security.SetAllowLoopbackForTest(true)
+	defer security.SetAllowLoopbackForTest(false)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Retry-After", "60")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer srv.Close()
+
+	agentID := uuid.New()
+	call := newTestCall(srv.URL, &agentID)
+	prevResp, _ := json.Marshal(callbackPayload{Output: "output"})
+	call.Response = prevResp
+	call.Attempts = MaxAttempts - 1
+
+	wh, _ := newTestWebhook(call.WebhookID, testEncKey)
+	callStore := newStubCallStore(call)
+	whStore := &stubWebhookStore{wh: wh}
+	w := newTestWorker(callStore, whStore)
+
+	w.execute(context.Background(), call, call.TenantID, "test-lease")
+
+	if callStore.lastUpdate == nil {
+		t.Fatal("UpdateStatusCAS never called")
+	}
+	gotStatus, _ := callStore.lastUpdate["status"].(string)
+	if gotStatus != "dead" {
+		t.Errorf("5th 429: status=%q, want dead", gotStatus)
+	}
+	gotAttempts, _ := callStore.lastUpdate["attempts"].(int)
+	if gotAttempts != MaxAttempts {
+		t.Errorf("5th 429: attempts=%d, want %d", gotAttempts, MaxAttempts)
+	}
+}
+
 // TestPanicInExecuteRecovered verifies a panic inside execute is recovered and the
 // row is retried (not left in running state).
 func TestPanicInExecuteRecovered(t *testing.T) {
