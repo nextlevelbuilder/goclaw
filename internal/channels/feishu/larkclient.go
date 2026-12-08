@@ -179,21 +179,22 @@ func (c *LarkClient) doDownload(ctx context.Context, path string) ([]byte, strin
 	}
 	defer resp.Body.Close()
 
-	// Check for JSON error response
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, "", fmt.Errorf("lark read download: %w", err)
+	}
+
+	// Check for JSON error response. The file itself may be JSON, so inspect
+	// the buffered bytes instead of consuming the body.
 	ct := resp.Header.Get("Content-Type")
 	if ct != "" {
 		mt, _, _ := mime.ParseMediaType(ct)
 		if mt == "application/json" {
 			var errResp apiResponse
-			if err := json.NewDecoder(resp.Body).Decode(&errResp); err == nil && errResp.Code != 0 {
+			if err := json.Unmarshal(data, &errResp); err == nil && errResp.Code != 0 {
 				return nil, "", fmt.Errorf("lark download error: code=%d msg=%s", errResp.Code, errResp.Msg)
 			}
 		}
-	}
-
-	data, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, "", fmt.Errorf("lark read download: %w", err)
 	}
 
 	// Extract filename from Content-Disposition
