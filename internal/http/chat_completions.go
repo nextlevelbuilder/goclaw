@@ -138,7 +138,7 @@ func (h *ChatCompletionsHandler) ServeHTTP(w http.ResponseWriter, r *http.Reques
 
 	loop, err := h.agents.Get(r.Context(), agentID)
 	if err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":{"message":"%s"}}`, i18n.T(locale, i18n.MsgNotFound, "agent", agentID)), http.StatusNotFound)
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": map[string]string{"message": i18n.T(locale, i18n.MsgNotFound, "agent", agentID)}})
 		return
 	}
 
@@ -188,7 +188,7 @@ func (h *ChatCompletionsHandler) handleNonStream(w http.ResponseWriter, r *http.
 
 	if err != nil {
 		locale := store.LocaleFromContext(r.Context())
-		http.Error(w, fmt.Sprintf(`{"error":{"message":"%s"}}`, i18n.T(locale, i18n.MsgInternalError, err.Error())), http.StatusInternalServerError)
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": map[string]string{"message": i18n.T(locale, i18n.MsgInternalError, err.Error())}})
 		return
 	}
 
