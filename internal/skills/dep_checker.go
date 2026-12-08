@@ -2,14 +2,47 @@ package skills
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 )
 
-const depCheckTimeout = 5 * time.Second
+const defaultDepCheckTimeout = 30 * time.Second
+
+// depCheckTimeout returns the timeout for skill dependency checks.
+// Configurable via GOCLAW_DEP_CHECK_TIMEOUT (Go duration like "15s" or positive
+// integer seconds like "15"). Falls back to defaultDepCheckTimeout when unset
+// or invalid.
+func depCheckTimeout() time.Duration {
+	raw := strings.TrimSpace(os.Getenv("GOCLAW_DEP_CHECK_TIMEOUT"))
+	if raw == "" {
+		return defaultDepCheckTimeout
+	}
+	if d, err := time.ParseDuration(raw); err == nil && d > 0 {
+		return d
+	}
+	if secs, err := strconv.Atoi(raw); err == nil && secs > 0 {
+		return time.Duration(secs) * time.Second
+	}
+	return defaultDepCheckTimeout
+}
+
+// runDepCheckCmd executes a dependency probe command. Overridable in tests.
+var runDepCheckCmd = func(ctx context.Context, name string, args []string, env []string, dir string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, name, args...)
+	if env != nil {
+		cmd.Env = env
+	}
+	if dir != "" {
+		cmd.Dir = dir
+	}
+	return cmd.Output()
+}
 
 // CheckSkillDeps verifies all dependencies in a manifest are available.
 // Returns (ok, missing) where missing lists unavailable dependencies.
@@ -64,30 +97,18 @@ func checkPythonPackages(importNames []string, scriptsDir string) []string {
 		sb.WriteString(fmt.Sprintf("try:\n import %s\nexcept ImportError:\n print(%q)\n", name, name))
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), depCheckTimeout)
+	timeout := depCheckTimeout()
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, "python3", "-c", sb.String())
-	// PYTHONPATH lets Python find local modules in scriptsDir — stdlib and local dirs
-	// resolve natively, so only truly missing pip packages produce ImportError.
-	// We filter the existing PYTHONPATH from os.Environ() to avoid duplicate-key issues
-	// (on Linux, getenv() returns the first match, so appending would be silently ignored).
-	if scriptsDir != "" {
-		pythonpath := scriptsDir
-		if existing := os.Getenv("PYTHONPATH"); existing != "" {
-			pythonpath = existing + ":" + scriptsDir
-		}
-		baseEnv := make([]string, 0, len(os.Environ()))
-		for _, e := range os.Environ() {
-			if !strings.HasPrefix(e, "PYTHONPATH=") {
-				baseEnv = append(baseEnv, e)
-			}
-		}
-		cmd.Env = append(baseEnv, "PYTHONPATH="+pythonpath)
-	}
-
-	out, err := cmd.Output()
+	env := pythonCheckEnv(scriptsDir)
+	out, err := runDepCheckCmd(ctx, "python3", []string{"-c", sb.String()}, env, "")
 	if err != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
+			slog.Warn("skills: python dep check timed out, falling back to find_spec probe",
+				"timeout", timeout, "packages", importNames)
+			return checkPythonPackagesBySpec(importNames, env, timeout)
+		}
 		// Python itself failed — all packages are missing
 		var missing []string
 		for _, name := range importNames {
@@ -96,6 +117,54 @@ func checkPythonPackages(importNames []string, scriptsDir string) []string {
 		return missing
 	}
 
+	return parseMissingPythonOutput(out)
+}
+
+func pythonCheckEnv(scriptsDir string) []string {
+	if scriptsDir == "" {
+		return nil
+	}
+	// PYTHONPATH lets Python find local modules in scriptsDir — stdlib and local dirs
+	// resolve natively, so only truly missing pip packages produce ImportError.
+	// We filter the existing PYTHONPATH from os.Environ() to avoid duplicate-key issues
+	// (on Linux, getenv() returns the first match, so appending would be silently ignored).
+	pythonpath := scriptsDir
+	if existing := os.Getenv("PYTHONPATH"); existing != "" {
+		pythonpath = existing + ":" + scriptsDir
+	}
+	baseEnv := make([]string, 0, len(os.Environ())+1)
+	for _, e := range os.Environ() {
+		if !strings.HasPrefix(e, "PYTHONPATH=") {
+			baseEnv = append(baseEnv, e)
+		}
+	}
+	return append(baseEnv, "PYTHONPATH="+pythonpath)
+}
+
+// checkPythonPackagesBySpec checks package availability via importlib.util.find_spec,
+// which locates installed packages without executing heavy module-level imports.
+// If the fallback probe also times out, it returns nil so slow hosts do not
+// falsely archive skills with installed dependencies.
+func checkPythonPackagesBySpec(importNames []string, env []string, timeout time.Duration) []string {
+	var sb strings.Builder
+	sb.WriteString("import importlib.util\n")
+	for _, name := range importNames {
+		sb.WriteString(fmt.Sprintf("try:\n spec = importlib.util.find_spec(%q)\nexcept (ImportError, ValueError):\n spec = None\nif spec is None:\n print(%q)\n", name, name))
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	out, err := runDepCheckCmd(ctx, "python3", []string{"-c", sb.String()}, env, "")
+	if err != nil {
+		slog.Warn("skills: python find_spec fallback probe failed; treating deps as unknown rather than missing",
+			"error", err, "packages", importNames)
+		return nil
+	}
+	return parseMissingPythonOutput(out)
+}
+
+func parseMissingPythonOutput(out []byte) []string {
 	var missing []string
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 		line = strings.TrimSpace(line)
@@ -118,17 +187,17 @@ func checkNodePackages(packages []string, scriptsDir string) []string {
 		sb.WriteString(fmt.Sprintf("try{require.resolve('%s')}catch(e){console.log(%q)}\n", pkg, pkg))
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), depCheckTimeout)
+	timeout := depCheckTimeout()
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, "node", "-e", sb.String())
-	cmd.Env = npmCommandEnv()
-	if scriptsDir != "" {
-		cmd.Dir = scriptsDir
-	}
-
-	out, err := cmd.Output()
+	out, err := runDepCheckCmd(ctx, "node", []string{"-e", sb.String()}, npmCommandEnv(), scriptsDir)
 	if err != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
+			slog.Warn("skills: node dep check timed out; treating deps as unknown rather than missing",
+				"timeout", timeout, "packages", packages)
+			return nil
+		}
 		var missing []string
 		for _, pkg := range packages {
 			missing = append(missing, "npm:"+pkg)
