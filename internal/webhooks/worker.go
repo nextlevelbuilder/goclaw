@@ -579,6 +579,11 @@ func (w *WebhookWorker) classifyAndUpdate(
 		}
 
 	case code == http.StatusTooManyRequests:
+		// A 429 counts toward the attempt cap like any other retryable failure.
+		if newAttempts >= MaxAttempts {
+			w.handleSendError(ctx, call, tenantID, newAttempts, lease, fmt.Sprintf("http %d", code), nil)
+			return
+		}
 		// Respect Retry-After header if provided.
 		delay := DelayFor(newAttempts)
 		if ra := resp.Header.Get("Retry-After"); ra != "" {
