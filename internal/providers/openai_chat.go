@@ -140,7 +140,9 @@ func (p *OpenAIProvider) chatStreamOnce(ctx context.Context, req ChatRequest, on
 			userOnChunk(chunk)
 		}
 	}
-	accumulators := make(map[int]*toolCallAccumulator)
+	// Keyed by tc.Index. A slot holds more than one call when a provider
+	// reuses an index for the next parallel call; the last one is being filled.
+	accumulators := make(map[int][]*toolCallAccumulator)
 	normalizer := newControlOutputNormalizer(req.Tools)
 	var textToolCalls []ToolCall
 
@@ -221,12 +223,17 @@ func (p *OpenAIProvider) chatStreamOnce(ctx context.Context, req ChatRequest, on
 
 		// Accumulate streamed tool calls
 		for _, tc := range delta.ToolCalls {
-			acc, ok := accumulators[tc.Index]
-			if !ok {
+			var acc *toolCallAccumulator
+			if calls := accumulators[tc.Index]; len(calls) > 0 {
+				acc = calls[len(calls)-1]
+			}
+			// Some OpenAI-compatible servers send every parallel call with the
+			// same index. A different id plus a function name starts a new call.
+			if acc == nil || (tc.ID != "" && acc.ID != "" && tc.ID != acc.ID && tc.Function.Name != "") {
 				acc = &toolCallAccumulator{
 					ToolCall: ToolCall{ID: tc.ID, Name: strings.TrimSpace(tc.Function.Name)},
 				}
-				accumulators[tc.Index] = acc
+				accumulators[tc.Index] = append(accumulators[tc.Index], acc)
 			}
 			if tc.Function.Name != "" {
 				acc.Name = strings.TrimSpace(tc.Function.Name)
@@ -264,21 +271,19 @@ func (p *OpenAIProvider) chatStreamOnce(ctx context.Context, req ChatRequest, on
 	}
 	slices.Sort(indexes)
 	for _, idx := range indexes {
-		acc := accumulators[idx]
-		if acc == nil {
-			continue
+		for _, acc := range accumulators[idx] {
+			args := make(map[string]any)
+			if err := json.Unmarshal([]byte(acc.rawArgs), &args); err != nil && acc.rawArgs != "" {
+				slog.Warn("openai_stream: failed to parse tool call arguments",
+					"tool", acc.Name, "raw_len", len(acc.rawArgs), "error", err)
+				acc.ParseError = fmt.Sprintf("malformed JSON (%d chars): %v", len(acc.rawArgs), err)
+			}
+			acc.Arguments = args
+			if acc.thoughtSig != "" {
+				acc.Metadata = map[string]string{"thought_signature": acc.thoughtSig}
+			}
+			result.ToolCalls = append(result.ToolCalls, acc.ToolCall)
 		}
-		args := make(map[string]any)
-		if err := json.Unmarshal([]byte(acc.rawArgs), &args); err != nil && acc.rawArgs != "" {
-			slog.Warn("openai_stream: failed to parse tool call arguments",
-				"tool", acc.Name, "raw_len", len(acc.rawArgs), "error", err)
-			acc.ParseError = fmt.Sprintf("malformed JSON (%d chars): %v", len(acc.rawArgs), err)
-		}
-		acc.Arguments = args
-		if acc.thoughtSig != "" {
-			acc.Metadata = map[string]string{"thought_signature": acc.thoughtSig}
-		}
-		result.ToolCalls = append(result.ToolCalls, acc.ToolCall)
 	}
 	result.ToolCalls = append(result.ToolCalls, textToolCalls...)
 
