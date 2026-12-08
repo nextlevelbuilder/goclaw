@@ -38,6 +38,10 @@ type OllamaProvider struct {
 	// should ask Ollama to emit visible reasoning/thinking tokens.
 	// nil = default off (see buildRequest).
 	thinkingEnabled *bool
+
+	// honorThinkingLevel stops a request that asks for a thinking level from
+	// being sent with think=false. Set for OpenAI-compat providers only.
+	honorThinkingLevel bool
 }
 
 // NewOllamaProvider creates an OllamaProvider.
@@ -340,6 +344,11 @@ func (p *OllamaProvider) buildRequest(ctx context.Context, req ChatRequest, stre
 		thinkingEnabled = *p.thinkingEnabled
 	}
 	ollamaReq.Think = &ollamaapi.ThinkValue{Value: thinkingEnabled}
+	if p.thinkingEnabled == nil && p.honorThinkingLevel {
+		if level, _ := req.Options[OptThinkingLevel].(string); level != "" && level != "off" {
+			ollamaReq.Think = nil // leave the model's own default in place
+		}
+	}
 
 	// Inject tools.
 	for _, td := range req.Tools {

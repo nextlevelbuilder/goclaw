@@ -3,6 +3,7 @@ package providers
 import (
 	"net/http"
 	"strings"
+	"sync"
 )
 
 // OpenAIProvider implements Provider for OpenAI-compatible APIs
@@ -25,6 +26,10 @@ type OpenAIProvider struct {
 	noAuthHeader    bool              // when true, doRequest() skips setting Authorization (e.g. Vertex OAuth transport injects its own)
 	ollamaNumCtx    *int              // optional Ollama options.num_ctx override (nil = use queried or default value)
 	thinkingEnabled *bool             // provider-level override for "think" on Ollama endpoints (nil = default off)
+
+	// Native client used when the endpoint is Ollama, built on first request.
+	ollamaOnce   sync.Once
+	ollamaNative *OllamaProvider
 }
 
 func NewOpenAIProvider(name, apiKey, apiBase, defaultModel string) *OpenAIProvider {
