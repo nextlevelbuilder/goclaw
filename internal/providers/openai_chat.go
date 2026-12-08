@@ -14,6 +14,9 @@ import (
 )
 
 func (p *OpenAIProvider) Chat(ctx context.Context, req ChatRequest) (*ChatResponse, error) {
+	if p.isOllamaEndpoint() {
+		return p.chatOllamaNative(ctx, req)
+	}
 	model := p.resolveModel(req.Model)
 	body := p.buildRequestBody(model, req, false)
 	body = ApplyMiddlewares(body, p.middlewares, p.middlewareConfig(model, req))
@@ -62,6 +65,9 @@ func (p *OpenAIProvider) chatRequestFn(ctx context.Context, body map[string]any,
 }
 
 func (p *OpenAIProvider) ChatStream(ctx context.Context, req ChatRequest, onChunk func(StreamChunk)) (*ChatResponse, error) {
+	if p.isOllamaEndpoint() {
+		return p.chatStreamOllamaNative(ctx, req, onChunk)
+	}
 	cfg := p.retryConfig
 	if cfg.Attempts <= 0 {
 		cfg.Attempts = 1
