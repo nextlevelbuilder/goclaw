@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"log/slog"
+	"strings"
 
 	"github.com/nextlevelbuilder/goclaw/internal/audio/elevenlabs"
 	geminiaudio "github.com/nextlevelbuilder/goclaw/internal/audio/gemini"
@@ -124,6 +125,17 @@ func buildEmbeddingProvider(
 
 	// Resolve API base: embedding settings → provider api_base → registry
 	apiBase := dbp.APIBase
+	localOllama := dbp.ProviderType == store.ProviderOllama
+	if localOllama {
+		// Embeddings use Ollama's OpenAI-compatible API, which lives under /v1.
+		apiBase = strings.TrimRight(apiBase, "/")
+		if apiBase == "" {
+			apiBase = "http://localhost:11434"
+		}
+		if !strings.HasSuffix(apiBase, "/v1") {
+			apiBase += "/v1"
+		}
+	}
 	if es != nil && es.APIBase != "" {
 		apiBase = es.APIBase
 	}
@@ -154,8 +166,8 @@ func buildEmbeddingProvider(
 		}
 	}
 
-	// Fallback: build directly from DB record
-	if dbp.APIKey != "" {
+	// Fallback: build directly from DB record. Local Ollama requires no API key.
+	if dbp.APIKey != "" || localOllama {
 		ep := memory.NewOpenAIEmbeddingProvider(dbp.Name, dbp.APIKey, apiBase, model)
 		ep.WithDimensions(dims)
 		return ep
