@@ -2,6 +2,9 @@ package cmd
 
 import (
 	"context"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -58,6 +61,21 @@ func TestStoreBrowserCookieProviderFiltersAndConvertsCookies(t *testing.T) {
 	}
 	if got[1].Name != "host" || got[1].Domain != "" || got[1].URL == "" {
 		t.Fatalf("host cookie should be URL-scoped: %+v", got[1])
+	}
+}
+
+func TestComposeNginxResolverOverrideIsPodmanSafe(t *testing.T) {
+	path := filepath.Join("..", "docker-compose.yml")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	compose := string(data)
+	if !strings.Contains(compose, "GOCLAW_NGINX_DNS_CONF") {
+		t.Fatal("docker-compose.yml must expose GOCLAW_NGINX_DNS_CONF so podman can supply its own nginx resolver")
+	}
+	if strings.Contains(compose, "resolver 127.0.0.11") {
+		t.Fatal("docker-compose.yml must not hard-code Docker's embedded DNS resolver (breaks podman)")
 	}
 }
 
