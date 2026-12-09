@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Helper: create a valid 1536-dim embedding vector
@@ -565,8 +566,8 @@ func TestOpenAIEmbedding_RequestBody(t *testing.T) {
 // TestOpenAIEmbedding_BatchBoundary tests batch boundary conditions
 func TestOpenAIEmbedding_BatchBoundary(t *testing.T) {
 	tests := []struct {
-		name         string
-		inputCount   int
+		name          string
+		inputCount    int
 		expectedCalls int
 	}{
 		{"single", 1, 1},
@@ -768,5 +769,38 @@ func TestOpenAIEmbedding_RawBytes(t *testing.T) {
 
 	if err != nil {
 		t.Fatalf("Embed failed: %v", err)
+	}
+}
+
+func TestNewOpenAIEmbeddingProviderUsesDefaultTransport(t *testing.T) {
+	p := NewOpenAIEmbeddingProvider("test-key", "", "")
+	if p.client == nil {
+		t.Fatal("expected non-nil http.Client")
+	}
+	if p.client.Timeout != 60*time.Second {
+		t.Fatalf("client.Timeout = %v, want 60s", p.client.Timeout)
+	}
+	tr, ok := p.client.Transport.(*http.Transport)
+	if !ok || tr == nil {
+		t.Fatalf("client.Transport = %T, want non-nil *http.Transport", p.client.Transport)
+	}
+	if tr.MaxIdleConnsPerHost < defaultMaxIdleConnsPerHost {
+		t.Errorf("MaxIdleConnsPerHost = %d, want >= %d", tr.MaxIdleConnsPerHost, defaultMaxIdleConnsPerHost)
+	}
+	if tr.MaxIdleConns < defaultMaxIdleConns {
+		t.Errorf("MaxIdleConns = %d, want >= %d", tr.MaxIdleConns, defaultMaxIdleConns)
+	}
+}
+
+func TestNewOpenAIEmbeddingProviderRespectsIdleConnEnvOverride(t *testing.T) {
+	t.Setenv("GOCLAW_HTTP_MAX_IDLE_CONNS_PER_HOST", "32")
+
+	p := NewOpenAIEmbeddingProvider("test-key", "", "")
+	tr, ok := p.client.Transport.(*http.Transport)
+	if !ok || tr == nil {
+		t.Fatalf("client.Transport = %T, want non-nil *http.Transport", p.client.Transport)
+	}
+	if tr.MaxIdleConnsPerHost != 32 {
+		t.Errorf("MaxIdleConnsPerHost = %d, want 32", tr.MaxIdleConnsPerHost)
 	}
 }
