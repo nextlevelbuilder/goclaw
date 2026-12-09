@@ -160,25 +160,11 @@ func (c *Channel) handleMessage(ev *slackevents.MessageEvent) {
 		localKey = fmt.Sprintf("%s:thread:%s", channelID, threadTS)
 	}
 
-	// Mention gating in groups (with thread participation cache)
+	// Mention gating in groups (with thread participation cache).
+	// Evaluate against ev.Text (not content) so a @bot mention quoted from
+	// fetchThreadParentContext cannot bypass require_mention for later replies.
 	if !isDM && c.RequireMention() {
-		mentioned := c.isBotMentioned(content)
-
-		// Thread participation cache: auto-reply in threads where bot previously participated
-		if !mentioned && threadTS != "" && c.threadTTL > 0 {
-			participKey := channelID + ":particip:" + threadTS
-			if lastReply, ok := c.threadParticip.Load(participKey); ok {
-				if time.Since(lastReply.(time.Time)) < c.threadTTL {
-					mentioned = true
-					slog.Debug("slack: auto-reply in participated thread",
-						"channel_id", channelID, "thread_ts", threadTS)
-				} else {
-					c.threadParticip.Delete(participKey)
-				}
-			}
-		}
-
-		if !mentioned {
+		if !c.shouldRespondInGroup(ev.Text, channelID, threadTS) {
 			c.GroupHistory().Record(localKey, channels.HistoryEntry{
 				Sender:    displayName,
 				SenderID:  senderID,
@@ -275,6 +261,29 @@ func (c *Channel) handleMessage(ev *slackevents.MessageEvent) {
 		}
 		c.GroupHistory().Clear(localKey)
 	}
+}
+
+// shouldRespondInGroup reports whether the bot should respond to a group message
+// when RequireMention is enabled. It checks eventText (the message's own raw
+// text before parent-thread context injection) so a @bot mention in the thread's
+// root message does not bypass require_mention for later replies, while keeping
+// thread-participation TTL auto-reply intact.
+func (c *Channel) shouldRespondInGroup(eventText, channelID, threadTS string) bool {
+	if c.isBotMentioned(eventText) {
+		return true
+	}
+	if threadTS != "" && c.threadTTL > 0 {
+		participKey := channelID + ":particip:" + threadTS
+		if lastReply, ok := c.threadParticip.Load(participKey); ok {
+			if time.Since(lastReply.(time.Time)) < c.threadTTL {
+				slog.Debug("slack: auto-reply in participated thread",
+					"channel_id", channelID, "thread_ts", threadTS)
+				return true
+			}
+			c.threadParticip.Delete(participKey)
+		}
+	}
+	return false
 }
 
 // fetchThreadParentContext fetches the thread-start message and returns a formatted
