@@ -571,7 +571,7 @@ func (s *Server) Start(ctx context.Context) error {
 	// token authentication succeeds (see internal/gateway/router.go), and
 	// from /bitrix24/install (already gated by valid OAuth state).
 
-	addr := fmt.Sprintf("%s:%d", s.cfg.Gateway.Host, s.cfg.Gateway.Port)
+	addr := config.JoinHostPort(s.cfg.Gateway.Host, s.cfg.Gateway.Port)
 	s.httpServer = &http.Server{
 		Addr:         addr,
 		Handler:      handler,

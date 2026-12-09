@@ -19,15 +19,11 @@ func resolveGatewayBaseURL() string {
 	if err != nil {
 		return "http://127.0.0.1:18790"
 	}
-	host := cfg.Gateway.Host
-	if host == "" || host == "0.0.0.0" {
-		host = "127.0.0.1"
-	}
 	port := cfg.Gateway.Port
 	if port == 0 {
 		port = 18790
 	}
-	return fmt.Sprintf("http://%s:%d", host, port)
+	return "http://" + loopbackAddr(cfg.Gateway.Host, port)
 }
 
 // resolveGatewayToken returns the gateway auth token.
