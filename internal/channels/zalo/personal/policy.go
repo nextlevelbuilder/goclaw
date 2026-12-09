@@ -32,6 +32,13 @@ func (c *Channel) checkDMPolicy(ctx context.Context, senderID, chatID string) bo
 // checkGroupPolicy enforces group access policy (allowlist/pairing).
 // Returns false if the group is blocked by policy; does NOT check @mention gating.
 func (c *Channel) checkGroupPolicy(ctx context.Context, senderID, groupID string) bool {
+	// The setup wizard's contact picker stores selected groups in allow_from
+	// next to selected friends. Under the allowlist policy a listed group is
+	// therefore allowed for every member, not only for members who are listed
+	// one by one.
+	if c.config.GroupPolicy == "allowlist" && c.HasAllowList() && c.IsAllowed(groupID) {
+		return true
+	}
 	result := c.CheckGroupPolicy(ctx, senderID, groupID, c.config.GroupPolicy)
 	switch result {
 	case channels.PolicyAllow:
