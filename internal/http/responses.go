@@ -83,7 +83,7 @@ func (h *ResponsesHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	loop, err := h.agents.Get(r.Context(), agentID)
 	if err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":"agent not found: %s"}`, agentID), http.StatusNotFound)
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "agent not found: " + agentID})
 		return
 	}
 
@@ -131,7 +131,7 @@ func (h *ResponsesHandler) handleNonStream(w http.ResponseWriter, r *http.Reques
 	})
 
 	if err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":"agent error: %s"}`, err), http.StatusInternalServerError)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "agent error: " + err.Error()})
 		return
 	}
 
