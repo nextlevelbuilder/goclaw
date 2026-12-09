@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/mattn/go-runewidth"
 )
@@ -392,6 +393,24 @@ func chunkPlainText(text string, maxLen int) []string {
 	return chunkHTML(text, maxLen)
 }
 
+// floorUTF8Boundary returns the largest byte offset <= maxBytes that does not
+// split a multi-byte UTF-8 rune. If maxBytes is smaller than the first rune,
+// it returns the byte length of the first rune to guarantee forward progress.
+func floorUTF8Boundary(s string, maxBytes int) int {
+	if maxBytes >= len(s) {
+		return len(s)
+	}
+	cut := maxBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	if cut == 0 {
+		_, size := utf8.DecodeRuneInString(s)
+		return size
+	}
+	return cut
+}
+
 func chunkHTML(text string, maxLen int) []string {
 	if len(text) <= maxLen {
 		return []string{text}
@@ -407,7 +426,7 @@ func chunkHTML(text string, maxLen int) []string {
 		}
 
 		// Strategy: search backwards for best natural breakpoint within maxLen.
-		cutAt := maxLen
+		cutAt := floorUTF8Boundary(remaining, maxLen)
 
 		// 1. Look for preferred boundaries: paragraph, then newline, then space.
 		if idx := strings.LastIndex(remaining[:cutAt], "\n\n"); idx > 0 {
@@ -439,9 +458,9 @@ func chunkHTML(text string, maxLen int) []string {
 		}
 
 		// 3. Fallback for monolithic blocks: if boundaries or safety moved cutAt to 0,
-		// force progress by using maxLen anyway. This avoids infinite loops.
+		// force progress by using maxLen (aligned to UTF-8 boundary) anyway. This avoids infinite loops.
 		if cutAt <= 0 {
-			cutAt = maxLen
+			cutAt = floorUTF8Boundary(remaining, maxLen)
 		}
 
 		chunks = append(chunks, strings.TrimRight(remaining[:cutAt], " \n"))
