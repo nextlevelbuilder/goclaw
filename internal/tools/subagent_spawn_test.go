@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/nextlevelbuilder/goclaw/internal/bus"
@@ -434,6 +435,34 @@ func TestSpawnToolSyncForwardsGeneratedMedia(t *testing.T) {
 	}
 	if len(result.Media) != 1 || result.Media[0].Path != "/tmp/subagent-generated.png" {
 		t.Fatalf("SpawnTool.Execute() media = %#v, want generated media", result.Media)
+	}
+}
+
+func TestSpawnToolSyncTruncatesMultiByteResultOnRuneBoundary(t *testing.T) {
+	// 3-byte runes: byte 500 lands inside a rune (500 % 3 == 2).
+	longCJK := strings.Repeat("中文测试", 100)
+	provider := &recordingSubagentProvider{response: longCJK}
+	manager := NewSubagentManager(provider, nil, "manager-default", nil, NewRegistry, SubagentConfig{
+		MaxConcurrent:       4,
+		MaxSpawnDepth:       3,
+		MaxChildrenPerAgent: 8,
+	})
+	tool := NewSpawnTool(manager, "parent", 0)
+	ctx := subagentTestContext("parent")
+
+	result := tool.Execute(ctx, map[string]any{
+		"task":  "summarize",
+		"label": "cjk-sync",
+		"mode":  "sync",
+	})
+	if result.IsError {
+		t.Fatalf("SpawnTool.Execute() error = %s", result.ForLLM)
+	}
+	if !utf8.ValidString(result.ForUser) {
+		t.Fatalf("ForUser contains invalid UTF-8 after truncation: %q", result.ForUser)
+	}
+	if !strings.HasSuffix(result.ForUser, "...") {
+		t.Fatalf("ForUser = %q, want ellipsis suffix", result.ForUser)
 	}
 }
 
