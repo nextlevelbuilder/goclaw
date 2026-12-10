@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/nextlevelbuilder/goclaw/internal/audio"
+	"github.com/nextlevelbuilder/goclaw/internal/audio/dashscope"
 	"github.com/nextlevelbuilder/goclaw/internal/audio/edge"
 	"github.com/nextlevelbuilder/goclaw/internal/audio/elevenlabs"
 	"github.com/nextlevelbuilder/goclaw/internal/audio/gemini"
@@ -29,6 +30,7 @@ func builtinTTSCapabilities() []audio.ProviderCapabilities {
 		(&edge.Provider{}).Capabilities(),
 		(&minimax.Provider{}).Capabilities(),
 		(&gemini.Provider{}).Capabilities(),
+		(&dashscope.Provider{}).Capabilities(),
 	}
 }
 

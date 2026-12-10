@@ -65,6 +65,7 @@ type ttsConfigResponse struct {
 	Edge       ttsProviderConfigResponse `json:"edge"`
 	MiniMax    ttsProviderConfigResponse `json:"minimax"`
 	Gemini     ttsProviderConfigResponse `json:"gemini"`
+	DashScope  ttsProviderConfigResponse `json:"dashscope"`
 }
 
 type ttsProviderConfigResponse struct {
@@ -177,6 +178,17 @@ func (h *TTSConfigHandler) handleGet(w http.ResponseWriter, r *http.Request) {
 		if v, _ := h.systemConfigs.Get(ctx, "tts.gemini.speakers"); v != "" {
 			resp.Gemini.Speakers = v
 		}
+		if v, _ := h.systemConfigs.Get(ctx, "tts.dashscope.api_base"); v != "" {
+			resp.DashScope.APIBase = v
+		}
+		if v, _ := h.systemConfigs.Get(ctx, "tts.dashscope.voice"); v != "" {
+			resp.DashScope.Voice = v
+			resp.DashScope.VoiceID = v
+		}
+		if v, _ := h.systemConfigs.Get(ctx, "tts.dashscope.model"); v != "" {
+			resp.DashScope.Model = v
+			resp.DashScope.ModelID = v
+		}
 		// Params blobs (dual-read: legacy flat keys already loaded above; return blob as-is for UI)
 		if v, _ := h.systemConfigs.Get(ctx, "tts.openai.params"); v != "" {
 			_ = json.Unmarshal([]byte(v), &resp.OpenAI.Params)
@@ -192,6 +204,9 @@ func (h *TTSConfigHandler) handleGet(w http.ResponseWriter, r *http.Request) {
 		}
 		if v, _ := h.systemConfigs.Get(ctx, "tts.gemini.params"); v != "" {
 			_ = json.Unmarshal([]byte(v), &resp.Gemini.Params)
+		}
+		if v, _ := h.systemConfigs.Get(ctx, "tts.dashscope.params"); v != "" {
+			_ = json.Unmarshal([]byte(v), &resp.DashScope.Params)
 		}
 	}
 
@@ -212,6 +227,9 @@ func (h *TTSConfigHandler) handleGet(w http.ResponseWriter, r *http.Request) {
 		if v, _ := h.configSecrets.Get(ctx, "tts.gemini.api_key"); v != "" {
 			resp.Gemini.APIKey = "***"
 		}
+		if v, _ := h.configSecrets.Get(ctx, "tts.dashscope.api_key"); v != "" {
+			resp.DashScope.APIKey = "***"
+		}
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -230,6 +248,7 @@ type ttsConfigSaveRequest struct {
 	Edge       *ttsProviderSaveRequest `json:"edge,omitempty"`
 	MiniMax    *ttsProviderSaveRequest `json:"minimax,omitempty"`
 	Gemini     *ttsProviderSaveRequest `json:"gemini,omitempty"`
+	DashScope  *ttsProviderSaveRequest `json:"dashscope,omitempty"`
 }
 
 type ttsProviderSaveRequest struct {
@@ -344,6 +363,17 @@ func (h *TTSConfigHandler) handleSave(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		if req.DashScope != nil {
+			if v := req.DashScope.resolvedAPIBase(); v != "" && !set("tts.dashscope.api_base", v, "dashscope api_base") {
+				return
+			}
+			if v := req.DashScope.resolvedVoice(); v != "" && !set("tts.dashscope.voice", v, "dashscope voice") {
+				return
+			}
+			if v := req.DashScope.resolvedModel(); v != "" && !set("tts.dashscope.model", v, "dashscope model") {
+				return
+			}
+		}
 		// Dual-write: validate then save params blobs alongside legacy flat keys.
 		// Finding #3: ValidateParams enforces Min/Max/Enum + rejects unknown keys.
 		if req.OpenAI != nil && req.OpenAI.Params != nil {
@@ -368,6 +398,11 @@ func (h *TTSConfigHandler) handleSave(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.Gemini != nil && req.Gemini.Params != nil {
 			if !validateAndSaveParamsBlob(w, ctx, h.systemConfigs.Set, "tts.gemini.params", "gemini", req.Gemini.Params, locale) {
+				return
+			}
+		}
+		if req.DashScope != nil && req.DashScope.Params != nil {
+			if !validateAndSaveParamsBlob(w, ctx, h.systemConfigs.Set, "tts.dashscope.params", "dashscope", req.DashScope.Params, locale) {
 				return
 			}
 		}
@@ -402,6 +437,11 @@ func (h *TTSConfigHandler) handleSave(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.Gemini != nil && req.Gemini.APIKey != "" && req.Gemini.APIKey != "***" {
 			if !set("tts.gemini.api_key", req.Gemini.APIKey, "gemini api_key") {
+				return
+			}
+		}
+		if req.DashScope != nil && req.DashScope.APIKey != "" && req.DashScope.APIKey != "***" {
+			if !set("tts.dashscope.api_key", req.DashScope.APIKey, "dashscope api_key") {
 				return
 			}
 		}
@@ -485,6 +525,16 @@ func NewTenantTTSResolver(sc store.SystemConfigStore, cs store.ConfigSecretsStor
 			req.APIBase, _ = sc.Get(ctx, "tts.gemini.api_base")
 			req.VoiceID, _ = sc.Get(ctx, "tts.gemini.voice")
 			req.ModelID, _ = sc.Get(ctx, "tts.gemini.model")
+
+		case "dashscope":
+			if key, _ := cs.Get(ctx, "tts.dashscope.api_key"); key != "" {
+				req.APIKey = key
+			} else {
+				return nil, "", "", fmt.Errorf("no api key")
+			}
+			req.APIBase, _ = sc.Get(ctx, "tts.dashscope.api_base")
+			req.VoiceID, _ = sc.Get(ctx, "tts.dashscope.voice")
+			req.ModelID, _ = sc.Get(ctx, "tts.dashscope.model")
 
 		default:
 			return nil, "", "", fmt.Errorf("unsupported provider: %s", providerName)

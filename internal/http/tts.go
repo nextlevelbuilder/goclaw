@@ -305,6 +305,17 @@ func (h *TTSHandler) resolveTenantProvider(ctx context.Context, explicitProvider
 		req.ModelID, _ = h.systemConfigs.Get(ctx, "tts.gemini.model")
 		req.Params = loadParamsBlob(ctx, h.systemConfigs, "tts.gemini.params")
 
+	case "dashscope":
+		if key, _ := h.configSecrets.Get(ctx, "tts.dashscope.api_key"); key != "" {
+			req.APIKey = key
+		} else {
+			return nil, "", nil, fmt.Errorf("no api key")
+		}
+		req.APIBase, _ = h.systemConfigs.Get(ctx, "tts.dashscope.api_base")
+		req.VoiceID, _ = h.systemConfigs.Get(ctx, "tts.dashscope.voice")
+		req.ModelID, _ = h.systemConfigs.Get(ctx, "tts.dashscope.model")
+		req.Params = loadParamsBlob(ctx, h.systemConfigs, "tts.dashscope.params")
+
 	default:
 		return nil, "", nil, fmt.Errorf("unsupported provider: %s", providerName)
 	}

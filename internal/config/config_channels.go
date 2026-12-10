@@ -610,7 +610,7 @@ type SessionsConfig struct {
 // TtsConfig configures text-to-speech.
 // Matching TS src/config/types.tts.ts.
 type TtsConfig struct {
-	Provider     string                `json:"provider,omitempty"`   // "openai", "openai_compat", "elevenlabs", "edge", "minimax", "gemini"
+	Provider     string                `json:"provider,omitempty"`   // "openai", "openai_compat", "elevenlabs", "edge", "minimax", "gemini", "dashscope"
 	Auto         string                `json:"auto,omitempty"`       // "off" (default), "always", "inbound", "tagged"
 	Mode         string                `json:"mode,omitempty"`       // "final" (default), "all"
 	MaxLength    int                   `json:"max_length,omitempty"` // max text length before truncation (default 1500)
@@ -621,6 +621,7 @@ type TtsConfig struct {
 	Edge         TtsEdgeConfig         `json:"edge"`
 	MiniMax      TtsMiniMaxConfig      `json:"minimax"`
 	Gemini       TtsGeminiConfig       `json:"gemini"`
+	DashScope    TtsDashScopeConfig    `json:"dashscope"`
 }
 
 // TtsOpenAICompatConfig configures a self-hosted OpenAI-compatible audio
@@ -646,6 +647,15 @@ type TtsGeminiConfig struct {
 	Voice    string `json:"voice,omitempty"`    // default "Kore"
 	Model    string `json:"model,omitempty"`    // default "gemini-2.5-flash-preview-tts"
 	Speakers string `json:"speakers,omitempty"` // JSON-encoded []SpeakerVoice for multi-speaker mode
+}
+
+// TtsDashScopeConfig configures the Alibaba DashScope / Model Studio Token Plan TTS provider.
+type TtsDashScopeConfig struct {
+	APIKey  string `json:"api_key,omitempty"`  // required; supports DashScope or Token Plan (sk-sp-*) keys
+	APIBase string `json:"api_base,omitempty"` // optional; defaults to https://dashscope-intl.aliyuncs.com (supports Token Plan URLs)
+	Model   string `json:"model,omitempty"`    // default "qwen3-tts-flash"
+	Voice   string `json:"voice,omitempty"`    // default "Cherry"
+	Format  string `json:"format,omitempty"`   // default "mp3"
 }
 
 // TtsOpenAIConfig configures the OpenAI TTS provider.
