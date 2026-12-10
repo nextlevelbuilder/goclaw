@@ -229,3 +229,51 @@ func TestCallDashScopeVideoGen_TaskFailed(t *testing.T) {
 		t.Fatalf("expected failure error with message, got: %v", err)
 	}
 }
+
+type fakeVideoCreds struct{ base string }
+
+func (f fakeVideoCreds) APIKey() string  { return "sk-sp-video" }
+func (f fakeVideoCreds) APIBase() string { return f.base }
+
+func TestCreateVideoDashScopeModelForInputImage(t *testing.T) {
+	var gotModel string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Model string `json:"model"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decode submit body: %v", err)
+		}
+		gotModel = body.Model
+		// Stop after the submit request; only the model is under test.
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	defer srv.Close()
+
+	tests := []struct {
+		name  string
+		model string
+		image string
+		want  string
+	}{
+		{"default with image", videoGenModelDefaults["dashscope"], "YWJj", "wan2.6-i2v"},
+		{"default without image", videoGenModelDefaults["dashscope"], "", "wan2.6-t2v"},
+		{"configured model with image", "happyhorse-1.1-i2v", "YWJj", "happyhorse-1.1-i2v"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			gotModel = ""
+			params := map[string]any{"prompt": "a cat jumping"}
+			if tc.image != "" {
+				params["image_base64"] = tc.image
+			}
+			_, _, err := (&CreateVideoTool{}).callProvider(context.Background(), fakeVideoCreds{srv.URL}, "dashscope", tc.model, params)
+			if err == nil {
+				t.Fatal("expected the stubbed API error")
+			}
+			if gotModel != tc.want {
+				t.Fatalf("model = %q, want %q", gotModel, tc.want)
+			}
+		})
+	}
+}
