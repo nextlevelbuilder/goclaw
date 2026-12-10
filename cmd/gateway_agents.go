@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/nextlevelbuilder/goclaw/internal/audio/elevenlabs"
+	dashscopeaudio "github.com/nextlevelbuilder/goclaw/internal/audio/dashscope"
 	geminiaudio "github.com/nextlevelbuilder/goclaw/internal/audio/gemini"
 	minimaxaudio "github.com/nextlevelbuilder/goclaw/internal/audio/minimax"
 	"github.com/nextlevelbuilder/goclaw/internal/audio/openaicompat"
@@ -395,6 +396,17 @@ func setupTTS(cfg *config.Config) *tts.Manager {
 			APIBase:   ttsCfg.Gemini.APIBase,
 			Voice:     ttsCfg.Gemini.Voice,
 			Model:     ttsCfg.Gemini.Model,
+			TimeoutMs: ttsCfg.TimeoutMs,
+		}))
+	}
+
+	if key := ttsCfg.DashScope.APIKey; key != "" {
+		mgr.RegisterProvider(dashscopeaudio.NewProvider(dashscopeaudio.Config{
+			APIKey:    key,
+			APIBase:   ttsCfg.DashScope.APIBase,
+			Model:     ttsCfg.DashScope.Model,
+			Voice:     ttsCfg.DashScope.Voice,
+			Format:    ttsCfg.DashScope.Format,
 			TimeoutMs: ttsCfg.TimeoutMs,
 		}))
 	}

@@ -435,7 +435,10 @@ func providerTypeFromName(name string) string {
 		return "openrouter"
 	case name == "minimax" || strings.HasPrefix(name, "minimax"):
 		return "minimax"
-	case name == "alibaba" || name == "dashscope" || name == "bailian":
+	case name == "alibaba" || strings.HasPrefix(name, "alibaba-") ||
+		name == "dashscope" || strings.HasPrefix(name, "dashscope-") ||
+		name == "bailian" || strings.HasPrefix(name, "bailian-") ||
+		name == "alicloud" || strings.HasPrefix(name, "alicloud-"):
 		return "dashscope"
 	case name == "openai" || strings.HasPrefix(name, "openai-"):
 		return "openai"
