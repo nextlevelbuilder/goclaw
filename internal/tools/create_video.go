@@ -26,6 +26,10 @@ var videoGenModelDefaults = map[string]string{
 	"byteplus":   "seedance-1-5-pro",
 }
 
+// dashScopeImageToVideoModel replaces the dashscope default when an input image is
+// given: the Wan text-to-video model does not accept one.
+const dashScopeImageToVideoModel = "wan2.6-i2v"
+
 // maxImageToVideoBytes is the maximum image file size for image-to-video (20 MB).
 const maxImageToVideoBytes = 20 * 1024 * 1024
 
@@ -227,6 +231,9 @@ func (t *CreateVideoTool) callProvider(ctx context.Context, cp credentialProvide
 	case "minimax":
 		return callMinimaxVideoGen(ctx, cp.APIKey(), cp.APIBase(), model, params)
 	case "dashscope":
+		if model == videoGenModelDefaults["dashscope"] && GetParamString(params, "image_base64", "") != "" {
+			model = dashScopeImageToVideoModel
+		}
 		return callDashScopeVideoGen(ctx, cp.APIKey(), cp.APIBase(), model, prompt, duration, aspectRatio, params)
 	case "byteplus":
 		return callBytePlusVideoGen(ctx, cp.APIKey(), cp.APIBase(), model, prompt, duration, aspectRatio, params)
