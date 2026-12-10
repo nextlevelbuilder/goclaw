@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	mcpgo "github.com/mark3labs/mcp-go/mcp"
@@ -30,6 +31,7 @@ func (m *Manager) ToolNames() []string {
 			names = append(names, ss.toolNames...)
 		}
 	}
+	slices.Sort(names)
 	return names
 }
 
