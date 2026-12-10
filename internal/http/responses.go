@@ -52,11 +52,11 @@ func (h *ResponsesHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Auth + RBAC check (gateway token or API key, operator required for POST)
 	auth := resolveAuth(r)
 	if !auth.Authenticated {
-		http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 		return
 	}
 	if !permissions.HasMinRole(auth.Role, permissions.RoleOperator) {
-		http.Error(w, `{"error":"permission denied: insufficient role"}`, http.StatusForbidden)
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "permission denied: insufficient role"})
 		return
 	}
 
@@ -74,7 +74,7 @@ func (h *ResponsesHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if len(req.Messages) == 0 {
-		http.Error(w, `{"error":"messages is required"}`, http.StatusBadRequest)
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "messages is required"})
 		return
 	}
 
@@ -83,7 +83,7 @@ func (h *ResponsesHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	loop, err := h.agents.Get(r.Context(), agentID)
 	if err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":"agent not found: %s"}`, agentID), http.StatusNotFound)
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "agent not found: " + agentID})
 		return
 	}
 
@@ -95,7 +95,7 @@ func (h *ResponsesHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if lastMessage == "" {
-		http.Error(w, `{"error":"no user message found"}`, http.StatusBadRequest)
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "no user message found"})
 		return
 	}
 
@@ -131,7 +131,7 @@ func (h *ResponsesHandler) handleNonStream(w http.ResponseWriter, r *http.Reques
 	})
 
 	if err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":"agent error: %s"}`, err), http.StatusInternalServerError)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "agent error: " + err.Error()})
 		return
 	}
 
