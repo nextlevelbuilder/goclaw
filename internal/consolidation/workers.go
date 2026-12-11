@@ -25,9 +25,11 @@ type ConsolidationDeps struct {
 	EventBus      eventbus.DomainEventBus
 	SystemConfigs store.SystemConfigStore // per-tenant provider config
 	Registry      *providers.Registry     // provider resolution
-	Extractor     EntityExtractor
-	AlertDeps     bgalert.AlertDeps // for reporting non-retryable LLM errors
-	UsageCaps     *usagecaps.Service
+	// Extractor is optional. When nil and KGStore is set, the semantic worker
+	// builds one per event from the tenant's background provider.
+	Extractor EntityExtractor
+	AlertDeps bgalert.AlertDeps // for reporting non-retryable LLM errors
+	UsageCaps *usagecaps.Service
 	// AgentStore is optional: when present, the dreaming worker reads
 	// per-agent overrides from MemoryConfig.Dreaming. If nil, the worker
 	// uses its built-in defaults for every agent.
@@ -52,6 +54,9 @@ func Register(deps ConsolidationDeps) func() {
 		extractor: deps.Extractor,
 		eventBus:  deps.EventBus,
 		alertDeps: deps.AlertDeps,
+	}
+	if deps.Extractor == nil && deps.KGStore != nil && deps.Registry != nil {
+		semantic.resolveExtractor = newExtractorResolver(deps.Registry, deps.SystemConfigs, deps.UsageCaps)
 	}
 	dedup := &dedupWorker{
 		kgStore: deps.KGStore,
