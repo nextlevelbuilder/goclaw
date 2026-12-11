@@ -147,6 +147,7 @@ func (p *OpenAIProvider) chatStreamOnce(ctx context.Context, req ChatRequest, on
 	var textToolCalls []ToolCall
 
 	sse := NewSSEScanner(cb)
+	sawFinish := false
 	for sse.Next() {
 		data := sse.Data()
 
@@ -246,6 +247,7 @@ func (p *OpenAIProvider) chatStreamOnce(ctx context.Context, req ChatRequest, on
 
 		if chunk.Choices[0].FinishReason != "" {
 			result.FinishReason = chunk.Choices[0].FinishReason
+			sawFinish = true
 		}
 
 	}
@@ -257,6 +259,14 @@ func (p *OpenAIProvider) chatStreamOnce(ctx context.Context, req ChatRequest, on
 	// Check for scanner errors (timeout, connection reset, etc.)
 	if err := sse.Err(); err != nil {
 		return result, false, fmt.Errorf("%s: stream read error: %w", p.name, err)
+	}
+
+	// A clean EOF is not a completed reply. OpenAI-compatible servers signal
+	// the end with [DONE], or with a finish_reason when they omit it. Without
+	// either, the default FinishReason "stop" would present a cut stream as done.
+	if !sse.SawDone() && !sawFinish {
+		result.FinishReason = ""
+		return result, false, fmt.Errorf("%s: stream ended before [DONE] without finish_reason", p.name)
 	}
 
 	// Parse accumulated tool call arguments.

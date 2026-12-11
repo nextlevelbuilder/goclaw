@@ -66,3 +66,56 @@ func TestCodexChatStream_ErrorEventIsReturned(t *testing.T) {
 		})
 	}
 }
+
+func TestChatStream_CutBeforeDoneWithoutFinishReason(t *testing.T) {
+	server := newSSEServer(`data: {"choices":[{"delta":{"content":"Hel"}}]}` + "\n\n")
+	defer server.Close()
+
+	var content string
+	sawDone := false
+	_, err := newTestOpenAIProvider(server.URL).ChatStream(context.Background(),
+		ChatRequest{Messages: []Message{{Role: "user", Content: "hi"}}},
+		func(chunk StreamChunk) {
+			content += chunk.Content
+			if chunk.Done {
+				sawDone = true
+			}
+		})
+	if err == nil || !strings.Contains(err.Error(), "before [DONE]") {
+		t.Fatalf("err = %v, want stream ended before [DONE]", err)
+	}
+	if content != "Hel" {
+		t.Fatalf("content = %q, want Hel", content)
+	}
+	if sawDone {
+		t.Fatal("callback received Done on a cut stream")
+	}
+}
+
+func TestChatStream_FinishReasonWithoutDone(t *testing.T) {
+	server := newSSEServer(`data: {"choices":[{"delta":{"content":"Hel"},"finish_reason":"stop"}]}` + "\n\n")
+	defer server.Close()
+
+	resp, err := newTestOpenAIProvider(server.URL).ChatStream(context.Background(),
+		ChatRequest{Messages: []Message{{Role: "user", Content: "hi"}}}, nil)
+	if err != nil {
+		t.Fatalf("err = %v, want nil", err)
+	}
+	if resp.Content != "Hel" || resp.FinishReason != "stop" {
+		t.Fatalf("resp = %+v, want content Hel finish_reason stop", resp)
+	}
+}
+
+func TestChatStream_DoneWithoutFinishReason(t *testing.T) {
+	server := newSSEServer(`data: {"choices":[{"delta":{"content":"Hel"}}]}` + "\n\ndata: [DONE]\n\n")
+	defer server.Close()
+
+	resp, err := newTestOpenAIProvider(server.URL).ChatStream(context.Background(),
+		ChatRequest{Messages: []Message{{Role: "user", Content: "hi"}}}, nil)
+	if err != nil {
+		t.Fatalf("err = %v, want nil", err)
+	}
+	if resp.Content != "Hel" || resp.FinishReason != "stop" {
+		t.Fatalf("resp = %+v, want content Hel finish_reason stop", resp)
+	}
+}

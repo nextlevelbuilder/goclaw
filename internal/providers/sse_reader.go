@@ -16,6 +16,7 @@ type SSEScanner struct {
 	eventType string
 	err       error
 	done      bool
+	sawDone   bool
 }
 
 // NewSSEScanner creates an SSE scanner.
@@ -56,6 +57,7 @@ func (s *SSEScanner) Next() bool {
 				if isData {
 					// "[DONE]" is the OpenAI/Codex stream terminator.
 					if payload == "[DONE]" {
+						s.sawDone = true
 						s.done = true
 						return false
 					}
@@ -96,6 +98,12 @@ func (s *SSEScanner) EventType() string {
 // Err returns the first non-EOF error encountered during scanning.
 func (s *SSEScanner) Err() error {
 	return s.err
+}
+
+// SawDone reports whether the stream included a "[DONE]" data payload.
+// A clean EOF without that payload leaves this false; Err is unchanged.
+func (s *SSEScanner) SawDone() bool {
+	return s.sawDone
 }
 
 // CtxBody wraps an http.Response.Body so that ctx cancellation closes the
