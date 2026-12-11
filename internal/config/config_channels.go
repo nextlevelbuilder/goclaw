@@ -276,9 +276,10 @@ type FeishuConfig struct {
 type ProvidersConfig struct {
 	Anthropic      ProviderConfig  `json:"anthropic"`
 	OpenAI         ProviderConfig  `json:"openai"`
-	AtlasCloud     ProviderConfig  `json:"atlascloud"` // Atlas Cloud (OpenAI-compatible endpoint)
-	APIRoute       ProviderConfig  `json:"api_route"`  // API Route (OpenAI-compatible endpoint)
-	Requesty       ProviderConfig  `json:"requesty"`   // Requesty (OpenAI-compatible router)
+	AtlasCloud     ProviderConfig  `json:"atlascloud"`   // Atlas Cloud (OpenAI-compatible endpoint)
+	APIRoute       ProviderConfig  `json:"api_route"`    // API Route (OpenAI-compatible endpoint)
+	Requesty       ProviderConfig  `json:"requesty"`     // Requesty (OpenAI-compatible router)
+	ImpactRelay    ProviderConfig  `json:"impact_relay"` // Impact Relay (OpenAI-compatible gateway)
 	OpenRouter     ProviderConfig  `json:"openrouter"`
 	Groq           ProviderConfig  `json:"groq"`
 	Gemini         ProviderConfig  `json:"gemini"`
@@ -361,6 +362,8 @@ func (p *ProvidersConfig) APIBaseForType(providerType string) string {
 		return p.APIRoute.APIBase
 	case "requesty":
 		return p.Requesty.APIBase
+	case "impact_relay":
+		return p.ImpactRelay.APIBase
 	case "openrouter":
 		return p.OpenRouter.APIBase
 	case "groq":
@@ -411,6 +414,7 @@ func (c *Config) HasAnyProvider() bool {
 		p.AtlasCloud.APIKey != "" ||
 		p.APIRoute.APIKey != "" ||
 		p.Requesty.APIKey != "" ||
+		p.ImpactRelay.APIKey != "" ||
 		p.OpenRouter.APIKey != "" ||
 		p.Groq.APIKey != "" ||
 		p.Gemini.APIKey != "" ||

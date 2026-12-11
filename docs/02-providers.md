@@ -100,6 +100,7 @@ Supported price units: input, output, cache read, cache write, reasoning, reques
 | api_route | `https://global.api-route.com/v1` | `gpt-5.4-mini` | API Route branded OpenAI-compatible endpoint |
 | openrouter | `https://openrouter.ai/api/v1` | `anthropic/claude-sonnet-5.5` | Model must contain `/` |
 | requesty | `https://router.requesty.ai/v1` | `openai/gpt-4o-mini` | Requesty router; regional bases such as `https://router.eu.requesty.ai/v1` |
+| impact_relay | `https://api.impact-relay.com/v1` | `gemma-4-26b-free` | Impact Relay OpenAI-compatible gateway; model ids have no vendor prefix |
 | groq | `https://api.groq.com/openai/v1` | `llama-3.3-70b-versatile` | |
 | deepseek | `https://api.deepseek.com/v1` | `deepseek-chat` | |
 | gemini | `https://generativelanguage.googleapis.com/v1beta/openai` | `gemini-3.6-flash` | Skips empty content fields |
@@ -152,6 +153,27 @@ Set `GOCLAW_REQUESTY_API_KEY` in the environment (keys are created at https://ap
     defaults: {
       provider: "requesty",
       model: "openai/gpt-4o-mini"
+    }
+  }
+}
+```
+
+### Impact Relay setup
+
+Set `GOCLAW_IMPACT_RELAY_API_KEY` in the environment (keys are created at https://impact-relay.com/api-keys), or add the key through the setup wizard. `GOCLAW_IMPACT_RELAY_BASE_URL` or `api_base` overrides the base URL. Model ids have no vendor prefix, for example `claude-sonnet-5` or `gemma-4-26b-free`; the full list is at `GET https://api.impact-relay.com/v1/models`. That endpoint answers without a key, so a populated model list does not confirm the key; a chat request does.
+
+```json5
+{
+  providers: {
+    impact_relay: {
+      api_key: "your-impact-relay-key",
+      api_base: "https://api.impact-relay.com/v1"
+    }
+  },
+  agents: {
+    defaults: {
+      provider: "impact_relay",
+      model: "gemma-4-26b-free"
     }
   }
 }

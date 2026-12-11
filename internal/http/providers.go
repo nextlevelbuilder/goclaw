@@ -417,6 +417,11 @@ func openAIProviderDefaults(providerType, apiBase string) (string, string) {
 			apiBase = store.RequestyDefaultAPIBase
 		}
 		return apiBase, store.RequestyDefaultModel
+	case store.ProviderImpactRelay:
+		if apiBase == "" {
+			apiBase = store.ImpactRelayDefaultAPIBase
+		}
+		return apiBase, store.ImpactRelayDefaultModel
 	default:
 		return apiBase, ""
 	}
