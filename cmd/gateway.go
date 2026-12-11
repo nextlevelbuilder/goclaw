@@ -426,35 +426,38 @@ func runGateway() {
 	teamWorkEmbedder := setupMemoryEmbeddings(pgStores, providerRegistry)
 	usageCapSvc := usagecaps.NewService(pgStores.UsageCaps, pgStores.Providers)
 
-	// Resolve background provider for consolidation + vault enrichment.
-	// Fallback: background.provider → agent.default_provider → first registered provider.
-	bgProvider, bgModel := resolveBackgroundProvider(cfg, providerRegistry)
-
-	// V3: Wire consolidation pipeline (episodic → semantic → KG → dreaming)
+	// V3: Wire consolidation pipeline (episodic → semantic → KG → dreaming).
+	// Always register: the workers resolve the tenant's background provider per
+	// event, so a provider added through the web UI after startup is used
+	// without a restart. A provider resolvable now (gateway.background_provider,
+	// agents.defaults.provider, or the first registered one) pins the KG
+	// extractor as before; otherwise the semantic worker resolves it per event.
 	if pgStores.Episodic != nil {
+		var kgExtractor consolidation.EntityExtractor
+		bgProvider, bgModel := resolveBackgroundProvider(cfg, providerRegistry)
+		if bgProvider != nil && pgStores.KnowledgeGraph != nil {
+			e := kg.NewExtractor(bgProvider, bgModel, 0)
+			e.SetUsageCapService(usageCapSvc)
+			kgExtractor = e
+		}
+		cleanupConsolidation := consolidation.Register(consolidation.ConsolidationDeps{
+			EpisodicStore: pgStores.Episodic,
+			MemoryStore:   pgStores.Memory,
+			KGStore:       pgStores.KnowledgeGraph,
+			SessionStore:  pgStores.Sessions,
+			EventBus:      domainBus,
+			SystemConfigs: pgStores.SystemConfigs,
+			Registry:      providerRegistry,
+			Extractor:     kgExtractor,
+			AlertDeps:     bgalert.AlertDeps{SystemConfigs: pgStores.SystemConfigs, MsgBus: msgBus},
+			UsageCaps:     usageCapSvc,
+			AgentStore:    pgStores.Agents,
+		})
+		defer cleanupConsolidation()
 		if bgProvider != nil {
-			var kgExtractor *kg.Extractor
-			if pgStores.KnowledgeGraph != nil {
-				kgExtractor = kg.NewExtractor(bgProvider, bgModel, 0)
-				kgExtractor.SetUsageCapService(usageCapSvc)
-			}
-			cleanupConsolidation := consolidation.Register(consolidation.ConsolidationDeps{
-				EpisodicStore: pgStores.Episodic,
-				MemoryStore:   pgStores.Memory,
-				KGStore:       pgStores.KnowledgeGraph,
-				SessionStore:  pgStores.Sessions,
-				EventBus:      domainBus,
-				SystemConfigs: pgStores.SystemConfigs,
-				Registry:      providerRegistry,
-				Extractor:     kgExtractor,
-				AlertDeps:     bgalert.AlertDeps{SystemConfigs: pgStores.SystemConfigs, MsgBus: msgBus},
-				UsageCaps:     usageCapSvc,
-				AgentStore:    pgStores.Agents,
-			})
-			defer cleanupConsolidation()
 			slog.Info("consolidation pipeline registered", "provider", bgProvider.Name(), "model", bgModel)
 		} else {
-			slog.Warn("consolidation pipeline skipped: no provider available")
+			slog.Info("consolidation pipeline registered; background provider will be resolved per tenant when one is configured")
 		}
 	}
 
