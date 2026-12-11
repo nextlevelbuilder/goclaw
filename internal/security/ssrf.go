@@ -48,6 +48,8 @@ func init() {
 		// Link-local (includes cloud-metadata 169.254.169.254)
 		"169.254.0.0/16",
 		"fe80::/10",
+		// Alibaba Cloud metadata (inside the RFC 6598 shared address space)
+		"100.100.100.200/32",
 		// Private (RFC 1918 + RFC 4193)
 		"10.0.0.0/8",
 		"172.16.0.0/12",
@@ -125,7 +127,8 @@ const SSRFAllowedCIDRsEnv = "GOCLAW_SSRF_ALLOWED_CIDRS"
 var operatorAllowedCIDRs []*net.IPNet
 
 // neverAllowlistableCIDRs can never be un-blocked, whatever the operator sets.
-// Cloud metadata (169.254.169.254) is the canonical SSRF target and must stay
+// Cloud metadata (169.254.169.254, and Alibaba Cloud's 100.100.100.200) is the
+// canonical SSRF target and must stay
 // unreachable; multicast and unspecified are meaningless as proxy handles.
 // This mirrors what exemptableCIDRs already refuses to cover.
 var neverAllowlistableCIDRs []*net.IPNet
@@ -133,6 +136,7 @@ var neverAllowlistableCIDRs []*net.IPNet
 func init() {
 	for _, cidr := range []string{
 		"169.254.0.0/16", "fe80::/10", // link-local incl. cloud metadata
+		"100.100.100.200/32",      // Alibaba Cloud metadata
 		"224.0.0.0/4", "ff00::/8", // multicast
 		"0.0.0.0/32", "::/128", // unspecified
 	} {
