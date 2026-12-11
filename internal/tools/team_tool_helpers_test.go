@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/nextlevelbuilder/goclaw/internal/store"
@@ -58,4 +59,15 @@ func TestTaskLocalKeyMetadata(t *testing.T) {
 			t.Fatalf("expected metadata to be nil, got %#v", got)
 		}
 	})
+}
+
+func TestFollowupDelayMinutes_OutOfRangeUsesDefault(t *testing.T) {
+	m := &TeamToolManager{}
+	for _, v := range []float64{0.5, 1e15, 1e18} {
+		raw, _ := json.Marshal(map[string]any{"followup_interval_minutes": v})
+		got := m.followupDelayMinutes(&store.TeamData{Settings: raw})
+		if got != defaultFollowupDelayMinutes {
+			t.Errorf("followup_interval_minutes=%v: got %d, want %d", v, got, defaultFollowupDelayMinutes)
+		}
+	}
 }
