@@ -326,6 +326,19 @@ func (s *PGVaultStore) DeleteDocument(ctx context.Context, tenantID, agentID, pa
 	return err
 }
 
+func (s *PGVaultStore) DeleteDocumentByID(ctx context.Context, tenantID, id string) error {
+	uid, err := parseUUID(id)
+	if err != nil {
+		return fmt.Errorf("vault delete document by id: id: %w", err)
+	}
+	tid, err := parseUUID(tenantID)
+	if err != nil {
+		return fmt.Errorf("vault delete document by id: tenant: %w", err)
+	}
+	_, err = s.db.ExecContext(ctx, `DELETE FROM vault_documents WHERE id = $1 AND tenant_id = $2`, uid, tid)
+	return err
+}
+
 // ListDocuments returns vault documents for a tenant+agent with optional filters.
 func (s *PGVaultStore) ListDocuments(ctx context.Context, tenantID, agentID string, opts store.VaultListOptions) ([]store.VaultDocument, error) {
 	tid, err := parseUUID(tenantID)

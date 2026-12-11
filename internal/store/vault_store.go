@@ -115,6 +115,7 @@ type VaultStore interface {
 	GetDocument(ctx context.Context, tenantID, agentID, path string) (*VaultDocument, error)
 	GetDocumentByID(ctx context.Context, tenantID, id string) (*VaultDocument, error)
 	DeleteDocument(ctx context.Context, tenantID, agentID, path string) error
+	DeleteDocumentByID(ctx context.Context, tenantID, id string) error
 	ListDocuments(ctx context.Context, tenantID, agentID string, opts VaultListOptions) ([]VaultDocument, error)
 	CountDocuments(ctx context.Context, tenantID, agentID string, opts VaultListOptions) (int, error)
 	UpdateHash(ctx context.Context, tenantID, id, newHash string) error
