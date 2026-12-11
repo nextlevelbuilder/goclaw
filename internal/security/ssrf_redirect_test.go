@@ -21,6 +21,7 @@ func TestSafeDialControl(t *testing.T) {
 		{"loopback v4", "127.0.0.1:443", true},
 		{"loopback v6", "[::1]:443", true},
 		{"cloud metadata", "169.254.169.254:80", true},
+		{"Alibaba Cloud metadata", "100.100.100.200:80", true},
 		{"link-local v6", "[fe80::1]:80", true},
 		{"private 10", "10.1.2.3:80", true},
 		{"private 172", "172.16.5.5:80", true},
