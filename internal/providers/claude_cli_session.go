@@ -220,13 +220,16 @@ func (p *ClaudeCLIProvider) writeClaudeMD(workDir, systemPrompt string) {
 	}
 }
 
-// extractFromMessages extracts system prompt, last user message, and images from the messages array.
+// extractFromMessages extracts the system prompt, last user message, and images from the messages array.
 func extractFromMessages(msgs []Message) (systemPrompt, userMsg string, images []ImageContent) {
+	// Join every system message: retries append one after the base prompt.
+	var systemParts []string
 	for _, m := range msgs {
-		if m.Role == "system" {
-			systemPrompt = m.Content
+		if m.Role == "system" && m.Content != "" {
+			systemParts = append(systemParts, m.Content)
 		}
 	}
+	systemPrompt = strings.Join(systemParts, "\n\n")
 	// Find last user message
 	for i := len(msgs) - 1; i >= 0; i-- {
 		if msgs[i].Role == "user" {
