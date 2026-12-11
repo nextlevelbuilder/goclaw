@@ -483,6 +483,28 @@ func TestAttemptsIncrementPostSend(t *testing.T) {
 	}
 }
 
+// TestOversizedPayloadNotStoredOnDone verifies a delivered payload over the
+// storage limit is left out rather than cut into invalid JSON, which the
+// jsonb response column rejects.
+func TestOversizedPayloadNotStoredOnDone(t *testing.T) {
+	call := &store.WebhookCallData{ID: uuid.New()}
+	callStore := newStubCallStore(call)
+	w := &WebhookWorker{calls: callStore}
+	sent, _ := json.Marshal(callbackPayload{Output: strings.Repeat("x", callbackResponseStorageLimit)})
+
+	w.classifyAndUpdate(context.Background(), call, uuid.New(), &http.Response{StatusCode: http.StatusOK}, nil, sent, 1, "test-lease", time.Now())
+
+	if callStore.lastUpdate == nil {
+		t.Fatal("UpdateStatusCAS never called")
+	}
+	if gotStatus, _ := callStore.lastUpdate["status"].(string); gotStatus != "done" {
+		t.Errorf("status after 200: got %q, want done", gotStatus)
+	}
+	if resp, ok := callStore.lastUpdate["response"].([]byte); ok && !json.Valid(resp) {
+		t.Errorf("stored response is %d bytes of invalid JSON", len(resp))
+	}
+}
+
 // TestSSRFBlockedCallback verifies a private-IP callback_url leads to status=failed.
 func TestSSRFBlockedCallback(t *testing.T) {
 	// Do NOT enable loopback bypass — private IPs must be blocked.
