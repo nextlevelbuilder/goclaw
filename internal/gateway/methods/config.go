@@ -126,6 +126,8 @@ func (m *ConfigMethods) handleApply(ctx context.Context, client *gateway.Client,
 		return
 	}
 
+	newCfg.RestoreMaskedSecrets(m.cfg.Clone())
+
 	// Extract secrets → save to config_secrets table, strip all from file
 	m.saveSecretsToStore(ctx, newCfg)
 	newCfg.StripSecrets()
@@ -188,6 +190,8 @@ func (m *ConfigMethods) handlePatch(ctx context.Context, client *gateway.Client,
 		client.SendResponse(protocol.NewErrorResponse(req.ID, protocol.ErrInvalidRequest, i18n.T(locale, i18n.MsgInvalidRequest, err.Error())))
 		return
 	}
+
+	merged.RestoreMaskedSecrets(m.cfg.Clone())
 
 	// Extract secrets → save to config_secrets table, strip all from file
 	m.saveSecretsToStore(ctx, merged)
