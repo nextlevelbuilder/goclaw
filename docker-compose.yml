@@ -13,6 +13,14 @@
 #   # or: docker compose -f docker-compose.yml -f docker-compose.postgres.yml -f docker-compose.selfservice.yml up -d
 #   # Dashboard via nginx: http://localhost:3000
 #
+# nginx DNS resolver (podman):
+#   The shared nginx conf.d drop-in must not hard-code Docker's embedded DNS
+#   (127.0.0.11) — that address does not exist under podman, which resolves
+#   through the network gateway (e.g. 10.89.1.1). Point the resolver at a
+#   runtime-specific conf.d file via GOCLAW_NGINX_DNS_CONF (default:
+#   ${GOCLAW_DIR}/options/podman/nginx-podman-resolver.conf) and mount it into
+#   /etc/nginx/conf.d/ so it loads after default.conf.
+#
 # Docker image variants:
 #   latest       — Backend + embedded web UI + Python (recommended)
 #   latest-base  — Backend API-only, no web UI, no runtimes
@@ -56,6 +64,9 @@ services:
     volumes:
       - goclaw-data:/app/data
       - goclaw-workspace:/app/workspace
+      # nginx DNS resolver override (podman-safe); set GOCLAW_NGINX_DNS_CONF to
+      # the resolver file for your container runtime, or leave unset to skip.
+      - "${GOCLAW_NGINX_DNS_CONF:-}:${GOCLAW_NGINX_DNS_CONF_TARGET:-/etc/nginx/conf.d/zz-runtime-dns.conf}:ro"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     security_opt:
