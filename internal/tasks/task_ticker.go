@@ -443,12 +443,18 @@ func followupOutboundMessage(task *store.TeamTaskData, content string) bus.Outbo
 	return message
 }
 
+// maxFollowupIntervalMinutes bounds the configured interval (one year) so the
+// conversion to time.Duration cannot overflow.
+const maxFollowupIntervalMinutes = 365 * 24 * 60
+
 // followupInterval parses the team's followup_interval_minutes setting.
 func followupInterval(team store.TeamData) time.Duration {
 	if team.Settings != nil {
 		var settings map[string]any
 		if json.Unmarshal(team.Settings, &settings) == nil {
-			if v, ok := settings["followup_interval_minutes"].(float64); ok && v > 0 {
+			// Fractional values below one minute would truncate to a zero
+			// interval, and huge values would overflow time.Duration.
+			if v, ok := settings["followup_interval_minutes"].(float64); ok && v >= 1 && v <= maxFollowupIntervalMinutes {
 				return time.Duration(int(v)) * time.Minute
 			}
 		}

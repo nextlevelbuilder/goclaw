@@ -99,6 +99,10 @@ func (m *TeamToolManager) FollowupMaxReminders(team *store.TeamData) int {
 const (
 	defaultFollowupDelayMinutes = 30
 	defaultFollowupMaxReminders = 0 // 0 = unlimited
+
+	// maxFollowupDelayMinutes bounds the configured delay (one year) so the
+	// conversion to time.Duration cannot overflow.
+	maxFollowupDelayMinutes = 365 * 24 * 60
 )
 
 // followupDelayMinutes returns the team's followup_interval_minutes setting, or the default.
@@ -110,7 +114,7 @@ func (m *TeamToolManager) followupDelayMinutes(team *store.TeamData) int {
 	if json.Unmarshal(team.Settings, &settings) != nil {
 		return defaultFollowupDelayMinutes
 	}
-	if v, ok := settings["followup_interval_minutes"].(float64); ok && v > 0 {
+	if v, ok := settings["followup_interval_minutes"].(float64); ok && v >= 1 && v <= maxFollowupDelayMinutes {
 		return int(v)
 	}
 	return defaultFollowupDelayMinutes
