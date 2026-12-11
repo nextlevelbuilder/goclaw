@@ -160,6 +160,11 @@ func (f *fakeVaultStore) GetDocumentByID(_ context.Context, _ /*tenantID*/, id s
 	return f.docs[id], nil
 }
 
+func (f *fakeVaultStore) DeleteDocumentByID(_ context.Context, _ /*tenantID*/, id string) error {
+	delete(f.docs, id)
+	return nil
+}
+
 // fakeEventBus captures published events and records whether the DB upsert had
 // already happened at publish time, to assert ordering.
 type fakeEventBus struct {
@@ -442,6 +447,38 @@ func TestHandleUpdateDocument_TeamDocRequiresMembershipBeforeContentWrite(t *tes
 	}
 	if len(bus.published) != 0 {
 		t.Fatalf("published %d events, want 0", len(bus.published))
+	}
+}
+
+// Documents of other teams can share a path; deleting one must leave the rest.
+func TestHandleDeleteDocument_KeepsSamePathDocOfOtherTeam(t *testing.T) {
+	teamA, teamB := uuid.NewString(), uuid.NewString()
+	st := newFakeVaultStore()
+	for id, teamID := range map[string]string{"doc-a": teamA, "doc-b": teamB} {
+		st.docs[id] = &store.VaultDocument{
+			ID:       id,
+			TenantID: masterTenant.String(),
+			TeamID:   &teamID,
+			Path:     "notes.md",
+			Scope:    "team",
+		}
+	}
+	h := &VaultHandler{store: st}
+
+	req := httptest.NewRequest(http.MethodDelete, "/v1/vault/documents/doc-a", nil).WithContext(masterCtx())
+	req.SetPathValue("docID", "doc-a")
+	rr := httptest.NewRecorder()
+
+	h.handleDeleteDocument(rr, req)
+
+	if rr.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204 (body: %s)", rr.Code, rr.Body.String())
+	}
+	if _, ok := st.docs["doc-a"]; ok {
+		t.Fatal("doc-a was not deleted")
+	}
+	if _, ok := st.docs["doc-b"]; !ok {
+		t.Fatal("deleting team A's notes.md also deleted team B's")
 	}
 }
 

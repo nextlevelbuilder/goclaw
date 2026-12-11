@@ -502,14 +502,8 @@ func (h *VaultHandler) handleDeleteDocument(w http.ResponseWriter, r *http.Reque
 		}
 	}
 
-	// DeleteDocument without RunContext applies no team_id filter (broad match on tenant+agent+path).
-	// This is safe because we pre-validated team membership above and use server-derived existing.Path.
-	// Use the doc's actual agent_id (may be empty for team/shared docs).
-	deleteAgentID := ""
-	if existing.AgentID != nil {
-		deleteAgentID = *existing.AgentID
-	}
-	if err := h.store.DeleteDocument(r.Context(), tenantID.String(), deleteAgentID, existing.Path); err != nil {
+	// Delete by ID: other teams and agents can hold documents at the same path.
+	if err := h.store.DeleteDocumentByID(r.Context(), tenantID.String(), existing.ID); err != nil {
 		slog.Warn("vault.delete failed", "error", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return

@@ -132,6 +132,44 @@ func TestStoreVault_DeleteDocument(t *testing.T) {
 	}
 }
 
+// TestStoreVault_DeleteDocumentByID_KeepsSamePathDocs: other teams and agents
+// can keep documents at the same path; deleting one by ID must leave them.
+func TestStoreVault_DeleteDocumentByID_KeepsSamePathDocs(t *testing.T) {
+	db := testDB(t)
+	tenantID, agentID := seedTenantAgent(t, db)
+	ctx := tenantCtx(tenantID)
+	vs := newVaultStore(db)
+
+	tid := tenantID.String()
+	teamA, _ := seedTeam(t, db, tenantID, agentID)
+	teamB, _ := seedTeam(t, db, tenantID, agentID)
+
+	target := makeTeamVaultDoc(tid, teamA.String(), "del/same-path.md", "Team A")
+	kept := []*store.VaultDocument{
+		makeTeamVaultDoc(tid, teamB.String(), "del/same-path.md", "Team B"),
+		makeVaultDoc(tid, agentID.String(), "del/same-path.md", "Personal"),
+		makeSharedVaultDoc(tid, "del/same-path.md", "Shared"),
+	}
+	for _, doc := range append([]*store.VaultDocument{target}, kept...) {
+		if err := vs.UpsertDocument(ctx, doc); err != nil {
+			t.Fatalf("UpsertDocument %s: %v", doc.Title, err)
+		}
+	}
+
+	if err := vs.DeleteDocumentByID(ctx, tid, target.ID); err != nil {
+		t.Fatalf("DeleteDocumentByID: %v", err)
+	}
+
+	if _, err := vs.GetDocumentByID(ctx, tid, target.ID); !errors.Is(err, sql.ErrNoRows) {
+		t.Errorf("expected sql.ErrNoRows for the deleted doc, got %v", err)
+	}
+	for _, doc := range kept {
+		if _, err := vs.GetDocumentByID(ctx, tid, doc.ID); err != nil {
+			t.Errorf("%s doc at the same path was deleted: %v", doc.Title, err)
+		}
+	}
+}
+
 func TestStoreVault_ListDocuments(t *testing.T) {
 	db := testDB(t)
 	tenantID, agentID := seedTenantAgent(t, db)
