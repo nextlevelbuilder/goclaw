@@ -40,9 +40,13 @@ func ExecuteWithRetry(fn func() (string, error), cfg RetryConfig) (result string
 
 // backoffWithJitter computes delay = min(base * 2^attempt, max) + jitter(±25%).
 func backoffWithJitter(base, max time.Duration, attempt int) time.Duration {
-	delay := min(
-		// base * 2^attempt
-		base<<uint(attempt), max)
+	// base * 2^attempt, doubling step by step so a large attempt count
+	// (max_retries is user configurable) cannot overflow the shift into a
+	// zero or negative delay that would retry without waiting.
+	delay := min(base, max)
+	for i := 0; i < attempt && delay < max; i++ {
+		delay = min(delay*2, max)
+	}
 
 	// Jitter: ±25% of delay
 	quarter := delay / 4
