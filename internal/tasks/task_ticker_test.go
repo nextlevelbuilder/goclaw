@@ -749,3 +749,13 @@ func TestProcessFollowups_NilTeam_NoPanic(t *testing.T) {
 		t.Errorf("IncrementFollowupCount = %d, want 0 (nil team skipped)", ts.incrementCalls.Load())
 	}
 }
+
+func TestFollowupInterval_OutOfRangeUsesDefault(t *testing.T) {
+	for _, v := range []float64{0.5, 1e15, 1e18} {
+		raw, _ := json.Marshal(map[string]any{"followup_interval_minutes": v})
+		d := followupInterval(store.TeamData{Settings: raw})
+		if d != defaultFollowupInterval {
+			t.Errorf("followup_interval_minutes=%v: got %v, want default %v", v, d, defaultFollowupInterval)
+		}
+	}
+}

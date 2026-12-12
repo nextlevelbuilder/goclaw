@@ -202,7 +202,8 @@ func autoSetFollowup(ctx context.Context, teamStore store.TeamStore, agentStore 
 func parseFollowupSettings(team *store.TeamData) (time.Duration, int) {
 	const (
 		defaultIntervalMins = 30
-		defaultMax          = 0 // unlimited
+		defaultMax          = 0             // unlimited
+		maxIntervalMins     = 365 * 24 * 60 // keeps the Duration conversion from overflowing
 	)
 	if team.Settings == nil {
 		return time.Duration(defaultIntervalMins) * time.Minute, defaultMax
@@ -212,7 +213,7 @@ func parseFollowupSettings(team *store.TeamData) (time.Duration, int) {
 		return time.Duration(defaultIntervalMins) * time.Minute, defaultMax
 	}
 	interval := defaultIntervalMins
-	if v, ok := settings["followup_interval_minutes"].(float64); ok && v > 0 {
+	if v, ok := settings["followup_interval_minutes"].(float64); ok && v >= 1 && v <= maxIntervalMins {
 		interval = int(v)
 	}
 	max := defaultMax
