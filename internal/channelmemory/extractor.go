@@ -263,12 +263,32 @@ func shouldRetryExtractionParse(resp *providers.ChatResponse, err error) bool {
 	return raw == "" || strings.Contains(err.Error(), "unexpected end of JSON input")
 }
 
+// stripLeadingThinkBlocks drops closed <think> blocks that some reasoning
+// models prepend to an otherwise valid JSON array. Only a prefix is removed,
+// so a <think> inside a JSON string value stays. An unclosed block is left
+// unchanged.
+func stripLeadingThinkBlocks(raw string) string {
+	const open = "<think>"
+	const close = "</think>"
+	for {
+		raw = strings.TrimSpace(raw)
+		if !strings.HasPrefix(raw, open) {
+			return raw
+		}
+		end := strings.Index(raw, close)
+		if end < 0 {
+			return raw
+		}
+		raw = raw[end+len(close):]
+	}
+}
+
 func parseExtractionResponse(content string) ([]ExtractedItem, error) {
-	raw := strings.TrimSpace(content)
+	raw := stripLeadingThinkBlocks(content)
 	raw = strings.TrimPrefix(raw, "```json")
 	raw = strings.TrimPrefix(raw, "```")
 	raw = strings.TrimSuffix(raw, "```")
-	raw = strings.TrimSpace(raw)
+	raw = stripLeadingThinkBlocks(raw)
 	var items []ExtractedItem
 	if err := json.Unmarshal([]byte(raw), &items); err != nil {
 		return nil, fmt.Errorf("parse extraction JSON: %w", err)
