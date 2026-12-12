@@ -553,10 +553,12 @@ func (w *WebhookWorker) classifyAndUpdate(
 	switch {
 	case code >= 200 && code < 300:
 		// Success.
-		// Store the sent payload as the canonical response.
-		storedResp := sentBody
-		if len(storedResp) > callbackResponseStorageLimit {
-			storedResp = storedResp[:callbackResponseStorageLimit]
+		// Store the sent payload as the canonical response. A payload over the
+		// limit is not stored: a byte prefix of JSON is not valid JSON, so the
+		// update would fail and leave a delivered call running.
+		var storedResp any = sentBody
+		if len(sentBody) > callbackResponseStorageLimit {
+			storedResp = nil
 		}
 		completedAt := sentAt
 		updates := map[string]any{
