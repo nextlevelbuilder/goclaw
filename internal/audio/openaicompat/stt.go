@@ -185,7 +185,7 @@ func extFromMime(mime string) string {
 	if idx := strings.IndexByte(mime, ';'); idx >= 0 {
 		mime = mime[:idx]
 	}
-	switch strings.TrimSpace(mime) {
+	switch strings.ToLower(strings.TrimSpace(mime)) {
 	case "audio/ogg", "audio/opus":
 		return ".ogg"
 	case "audio/mpeg", "audio/mp3":
