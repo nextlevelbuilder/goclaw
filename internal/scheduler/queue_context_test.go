@@ -33,7 +33,8 @@ func startQueuedPair(
 		return &agent.RunResult{}, ctx.Err()
 	}
 
-	laneMgr := NewLaneManager([]LaneConfig{{Name: LaneMain, Concurrency: 2}})
+	// A single slot forces the first run to release its lane before the second can start.
+	laneMgr := NewLaneManager([]LaneConfig{{Name: LaneMain, Concurrency: 1}})
 	t.Cleanup(laneMgr.StopAll)
 	cfg := DefaultQueueConfig()
 	cfg.DebounceMs = 0
@@ -57,6 +58,54 @@ func waitOutcome(t *testing.T, ch <-chan RunOutcome) RunOutcome {
 	case <-time.After(5 * time.Second):
 		t.Fatal("run did not finish")
 		return RunOutcome{}
+	}
+}
+
+func TestSessionQueue_CancelWhileWaitingForLane(t *testing.T) {
+	lm := NewLaneManager([]LaneConfig{{Name: LaneMain, Concurrency: 1}})
+	t.Cleanup(lm.StopAll)
+	release := make(chan struct{})
+	defer close(release)
+	if err := lm.Get(LaneMain).Submit(t.Context(), func() { <-release }); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := DefaultQueueConfig()
+	cfg.DebounceMs = 0
+	sq := NewSessionQueue("s", LaneMain, cfg, lm, func(context.Context, agent.RunRequest) (*agent.RunResult, error) {
+		t.Error("cancelled request reached the worker")
+		return nil, nil
+	})
+
+	enqueued := make(chan (<-chan RunOutcome), 1)
+	go func() {
+		enqueued <- sq.Enqueue(t.Context(), agent.RunRequest{RunID: "waiting"})
+	}()
+	select {
+	case outcome := <-enqueued:
+		if !sq.CancelOne() {
+			t.Fatal("waiting request was not cancellable")
+		}
+		if out := waitOutcome(t, outcome); out.Err != context.Canceled {
+			t.Fatalf("got %v, want context.Canceled", out.Err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Enqueue blocked on lane capacity")
+	}
+}
+
+func TestSessionQueue_StoppedLaneRejectsRun(t *testing.T) {
+	lm := NewLaneManager([]LaneConfig{{Name: LaneMain, Concurrency: 1}})
+	lm.StopAll()
+	cfg := DefaultQueueConfig()
+	cfg.DebounceMs = 0
+	sq := NewSessionQueue("s", LaneMain, cfg, lm, func(context.Context, agent.RunRequest) (*agent.RunResult, error) {
+		t.Error("run started after lane shutdown")
+		return nil, nil
+	})
+	out := waitOutcome(t, sq.Enqueue(t.Context(), agent.RunRequest{RunID: "late"}))
+	if out.Err != context.Canceled {
+		t.Fatalf("got %v, want context.Canceled", out.Err)
 	}
 }
 
