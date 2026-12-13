@@ -137,18 +137,19 @@ func lastN(s string, n int) string {
 
 // legacyExtFromMime returns a file extension for a MIME type.
 func legacyExtFromMime(mime string) string {
-	switch strings.Split(mime, ";")[0] {
-	case "audio/ogg":
+	base, _, _ := strings.Cut(mime, ";")
+	switch strings.ToLower(strings.TrimSpace(base)) {
+	case "audio/ogg", "audio/opus":
 		return ".ogg"
 	case "audio/mpeg", "audio/mp3":
 		return ".mp3"
-	case "audio/wav", "audio/wave":
+	case "audio/wav", "audio/wave", "audio/x-wav":
 		return ".wav"
-	case "audio/mp4", "audio/m4a":
+	case "audio/mp4", "audio/m4a", "audio/x-m4a":
 		return ".m4a"
 	case "audio/webm":
 		return ".webm"
-	case "audio/flac":
+	case "audio/flac", "audio/x-flac":
 		return ".flac"
 	default:
 		return filepath.Ext(mime)
