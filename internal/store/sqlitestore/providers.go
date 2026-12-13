@@ -210,16 +210,19 @@ func (s *SQLiteProviderStore) DeleteProvider(ctx context.Context, id uuid.UUID) 
 	return tx.Commit()
 }
 
+// decryptKey returns the plain API key. If the stored key cannot be decrypted
+// (missing or wrong encryption key), it logs a warning and returns an empty key
+// so the ciphertext is never sent to the provider as a credential.
 func (s *SQLiteProviderStore) decryptKey(apiKey, providerName string) string {
-	if s.encKey != "" && apiKey != "" {
-		decrypted, err := crypto.Decrypt(apiKey, s.encKey)
-		if err != nil {
-			slog.Warn("failed to decrypt provider API key", "provider", providerName, "error", err)
-			return apiKey
-		}
-		return decrypted
+	if apiKey == "" {
+		return apiKey
 	}
-	return apiKey
+	decrypted, err := crypto.Decrypt(apiKey, s.encKey)
+	if err != nil {
+		slog.Warn("failed to decrypt provider API key; check the encryption key", "provider", providerName, "error", err)
+		return ""
+	}
+	return decrypted
 }
 
 func (s *SQLiteProviderStore) convertAndDecryptProviders(rows []providerRow) []store.LLMProviderData {

@@ -3,6 +3,7 @@ package crypto
 import (
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -143,12 +144,28 @@ func TestEncryptDecrypt_EmptyKey(t *testing.T) {
 		t.Fatalf("expected plaintext passthrough, got %q", enc)
 	}
 
-	dec, err := Decrypt("aes-gcm:someciphertext", "")
+	dec, err := Decrypt("secret", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if dec != "aes-gcm:someciphertext" {
-		t.Fatalf("expected ciphertext passthrough, got %q", dec)
+	if dec != "secret" {
+		t.Fatalf("expected plaintext passthrough, got %q", dec)
+	}
+}
+
+func TestDecrypt_EmptyKeyEncryptedValue(t *testing.T) {
+	// Encrypted value with no key → error, never the ciphertext itself
+	enc, err := Encrypt("secret", testKey32)
+	if err != nil {
+		t.Fatalf("Encrypt: %v", err)
+	}
+
+	dec, err := Decrypt(enc, "")
+	if !errors.Is(err, ErrMissingKey) {
+		t.Fatalf("expected ErrMissingKey, got %v", err)
+	}
+	if dec != "" {
+		t.Fatalf("expected empty result, got %q", dec)
 	}
 }
 
