@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/nextlevelbuilder/goclaw/internal/audio"
 	"github.com/nextlevelbuilder/goclaw/internal/audio/elevenlabs"
 	dashscopeaudio "github.com/nextlevelbuilder/goclaw/internal/audio/dashscope"
 	geminiaudio "github.com/nextlevelbuilder/goclaw/internal/audio/gemini"
@@ -315,6 +316,19 @@ func inheritParentPathPolicy(
 			execTool.InheritSecurityPolicy(parent)
 		}
 	}
+}
+
+// buildAudioManager builds the full audio manager from cfg: TTS providers,
+// the Music/SFX extras, the STT chain and the legacy per-channel STT bridge.
+// Always returns a non-nil manager.
+func buildAudioManager(cfg *config.Config) *tts.Manager {
+	mgr := setupTTS(cfg)
+	if mgr == nil {
+		mgr = tts.NewManager(tts.ManagerConfig{})
+	}
+	setupAudioExtras(cfg, mgr)      // registers Music + SFX providers and the STT chain.
+	audio.BridgeLegacySTT(mgr, cfg) // bridges per-channel STTProxyURL to channel-scoped providers.
+	return mgr
 }
 
 // setupTTS creates the TTS manager from config and registers providers.
