@@ -162,15 +162,21 @@ func convertItalics(text string) string {
 	i := 0
 	for i < len(text) {
 		if text[i] == '_' && !isWordRuneBefore(text, i) {
-			if j := strings.IndexByte(text[i+1:], '_'); j > 0 {
-				end := i + 1 + j
-				if !isWordRuneAfter(text, end) {
-					sb.WriteString("<i>")
-					sb.WriteString(text[i+1 : end])
-					sb.WriteString("</i>")
-					i = end + 1
-					continue
+			// Skip intraword underscores (my_var) and close at the first
+			// underscore that ends a word.
+			end := -1
+			for k := i + 1; k < len(text); k++ {
+				if text[k] == '_' && k > i+1 && !isWordRuneAfter(text, k) {
+					end = k
+					break
 				}
+			}
+			if end > 0 {
+				sb.WriteString("<i>")
+				sb.WriteString(text[i+1 : end])
+				sb.WriteString("</i>")
+				i = end + 1
+				continue
 			}
 		}
 		sb.WriteByte(text[i])

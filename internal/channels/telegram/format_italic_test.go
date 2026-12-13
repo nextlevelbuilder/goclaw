@@ -16,6 +16,9 @@ func TestMarkdownToTelegramHTMLItalicWordBoundaries(t *testing.T) {
 		{"two snake_case words", "use my_var or other_var", "use my_var or other_var"},
 		{"file name", "open config_file_v2.yaml now", "open config_file_v2.yaml now"},
 		{"italic next to snake_case", "_see_ the read_only flag", "<i>see</i> the read_only flag"},
+		{"italic containing snake_case", "_set my_var now_", "<i>set my_var now</i>"},
+		{"unclosed underscore", "_a b_c d", "_a b_c d"},
+		{"lone underscore", "a _ b", "a _ b"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
