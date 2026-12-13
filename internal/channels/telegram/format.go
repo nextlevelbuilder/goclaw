@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/mattn/go-runewidth"
@@ -106,15 +107,8 @@ func markdownToTelegramHTML(text string) string {
 		return match[1] + fmt.Sprintf("\x00MN%d\x00", idx)
 	})
 
-	// Italic
-	reItalic := regexp.MustCompile(`_([^_]+)_`)
-	text = reItalic.ReplaceAllStringFunc(text, func(s string) string {
-		match := reItalic.FindStringSubmatch(s)
-		if len(match) < 2 {
-			return s
-		}
-		return "<i>" + match[1] + "</i>"
-	})
+	// Italic (only at word boundaries, so snake_case stays intact)
+	text = convertItalics(text)
 
 	// Strikethrough
 	text = regexp.MustCompile(`~~(.+?)~~`).ReplaceAllString(text, "<s>$1</s>")
@@ -154,6 +148,63 @@ func markdownToTelegramHTML(text string) string {
 	}
 
 	return text
+}
+
+// convertItalics wraps _text_ in <i> tags. Like CommonMark, an underscore only
+// opens or closes emphasis at a word boundary, so snake_case identifiers and
+// file names such as max_retry_count or config_file_v2.yaml are left alone.
+func convertItalics(text string) string {
+	if !strings.Contains(text, "_") {
+		return text
+	}
+	var sb strings.Builder
+	sb.Grow(len(text))
+	i := 0
+	for i < len(text) {
+		if text[i] == '_' && !isWordRuneBefore(text, i) {
+			// Skip intraword underscores (my_var) and close at the first
+			// underscore that ends a word.
+			end := -1
+			for k := i + 1; k < len(text); k++ {
+				if text[k] == '_' && k > i+1 && !isWordRuneAfter(text, k) {
+					end = k
+					break
+				}
+			}
+			if end > 0 {
+				sb.WriteString("<i>")
+				sb.WriteString(text[i+1 : end])
+				sb.WriteString("</i>")
+				i = end + 1
+				continue
+			}
+		}
+		sb.WriteByte(text[i])
+		i++
+	}
+	return sb.String()
+}
+
+func isWordRune(r rune) bool {
+	return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r)
+}
+
+// isWordRuneBefore reports whether the rune ending just before byte i is a word character.
+func isWordRuneBefore(s string, i int) bool {
+	if i == 0 {
+		return false
+	}
+	r, _ := utf8.DecodeLastRuneInString(s[:i])
+	return isWordRune(r)
+}
+
+// isWordRuneAfter reports whether the rune starting just after byte i is a word character.
+func isWordRuneAfter(s string, i int) bool {
+	if i+1 >= len(s) {
+		return false
+	}
+	r, _ := utf8.DecodeRuneInString(s[i+1:])
+	return isWordRune(r)
 }
 
 type codeBlockMatch struct {
