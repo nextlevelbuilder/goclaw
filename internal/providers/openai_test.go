@@ -75,6 +75,9 @@ func TestBuildRequestBody_TemperatureSkippedForReasoningModels(t *testing.T) {
 		"openai/gpt-5-chat-latest",
 		"openai/gpt-5-mini",
 		"openai/o3-mini",
+		"gpt-6-astra",
+		"gpt-6.1-sol",
+		"openai/gpt-6-luna",
 	}
 
 	for _, model := range models {
@@ -494,6 +497,8 @@ func TestBuildRequestBody_PrefixedModelsUseCorrectTokenField(t *testing.T) {
 	}{
 		{model: "openai/o3-mini", wantCompletionKey: true},
 		{model: "openai/gpt-5.4", wantCompletionKey: true},
+		{model: "gpt-6-astra", wantCompletionKey: true},
+		{model: "openai/gpt-6.1-sol", wantCompletionKey: true},
 		{model: "openai/gpt-4o", wantCompletionKey: false},
 	}
 
