@@ -174,7 +174,8 @@ func (s *SQLiteContactStore) GetContactsBySenderIDs(ctx context.Context, senderI
 	args = append(args, tid)
 
 	// SQLite has no DISTINCT ON; emulate with GROUP BY + MAX rowid trick via subquery
-	query := `SELECT ` + contactSelectCols + `
+	query := `SELECT ` + contactSelectCols + `,
+		(SELECT tu.user_id FROM tenant_users tu WHERE tu.id = channel_contacts.merged_id AND tu.tenant_id = channel_contacts.tenant_id)
 		FROM channel_contacts
 		WHERE sender_id IN (` + strings.Join(placeholders, ",") + `) AND tenant_id = ?
 		GROUP BY sender_id
@@ -188,8 +189,12 @@ func (s *SQLiteContactStore) GetContactsBySenderIDs(ctx context.Context, senderI
 
 	result := make(map[string]store.ChannelContact, len(senderIDs))
 	for rows.Next() {
-		c, err := scanContact(rows)
-		if err != nil {
+		var c store.ChannelContact
+		if err := rows.Scan(
+			&c.ID, &c.ChannelType, &c.ChannelInstance, &c.SenderID, &c.UserID,
+			&c.DisplayName, &c.Username, &c.AvatarURL, &c.PeerKind, &c.ContactType, &c.ThreadID, &c.ThreadType, &c.MergedID,
+			&c.FirstSeenAt, &c.LastSeenAt, &c.TenantUserID,
+		); err != nil {
 			return nil, err
 		}
 		result[c.SenderID] = c

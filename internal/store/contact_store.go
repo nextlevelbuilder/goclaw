@@ -23,6 +23,9 @@ type ChannelContact struct {
 	ThreadID        *string    `json:"thread_id,omitempty" db:"thread_id"`
 	ThreadType      *string    `json:"thread_type,omitempty" db:"thread_type"`
 	MergedID        *uuid.UUID `json:"merged_id,omitempty" db:"merged_id"`
+	// TenantUserID is the user_id of the tenant user this contact is merged
+	// into. Only GetContactsBySenderIDs fills it.
+	TenantUserID *string `json:"tenant_user_id,omitempty" db:"-"`
 	FirstSeenAt     time.Time  `json:"first_seen_at" db:"first_seen_at"`
 	LastSeenAt      time.Time  `json:"last_seen_at" db:"last_seen_at"`
 }
