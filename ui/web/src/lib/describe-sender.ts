@@ -27,6 +27,8 @@ export function describeSender(
   senderId: string,
   resolve?: Resolver,
   metadata?: Record<string, string> | null,
+  /** Label for a group known only by who asked to pair it (no group name from the channel). */
+  groupRequestedBy?: (name: string) => string,
 ): SenderDescription {
   const contact = resolve?.(senderId) ?? null;
   const name = contact?.display_name || metadata?.display_name || metadata?.chat_title;
@@ -42,6 +44,9 @@ export function describeSender(
   }
   if (channelName) {
     return { primary: channelName, secondary: senderId };
+  }
+  if (metadata?.requested_by && groupRequestedBy) {
+    return { primary: groupRequestedBy(metadata.requested_by), secondary: senderId };
   }
   return { primary: formatUserLabel(senderId), secondary: null };
 }

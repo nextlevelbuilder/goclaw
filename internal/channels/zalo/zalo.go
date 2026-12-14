@@ -313,10 +313,17 @@ func (c *Channel) handleImageMessage(msg *zaloMessage) {
 
 // --- Policy ---
 
-// isGroupChat reports whether msg was sent in a group. In a 1-1 chat Zalo
-// sets chat.id to the sender's user ID; in a group chat.id is the group ID.
-// chat_type is not used: Zalo has not documented its group value (#1543).
+// isGroupChat reports whether msg was sent in a group. Zalo sets chat_type
+// to "GROUP" or "PRIVATE" (seen in a real group payload, #1543). When
+// chat_type is missing, fall back to the IDs: in a 1-1 chat chat.id is the
+// sender's user ID, in a group it is the group ID ("zgr-...").
 func isGroupChat(msg *zaloMessage) bool {
+	switch strings.ToUpper(msg.Chat.Type) {
+	case "GROUP":
+		return true
+	case "PRIVATE":
+		return false
+	}
 	return msg.Chat.ID != "" && msg.Chat.ID != msg.From.ID
 }
 
@@ -324,14 +331,16 @@ func isGroupChat(msg *zaloMessage) bool {
 // to the rest.
 func (c *Channel) checkPolicy(ctx context.Context, msg *zaloMessage, senderID, chatID string, isGroup bool) bool {
 	if isGroup {
-		return c.checkGroupPolicy(ctx, senderID, chatID)
+		return c.checkGroupPolicy(ctx, senderID, chatID, msg.From.Username)
 	}
 	return c.checkDMPolicy(ctx, senderID, chatID, msg.From.Username)
 }
 
 // checkGroupPolicy enforces group_policy. Under "pairing" the group itself
 // is paired (sender "group:<id>"), so one approval covers every member.
-func (c *Channel) checkGroupPolicy(ctx context.Context, senderID, groupID string) bool {
+// senderName is stored as requested_by: Zalo gives no group name, so the
+// member who asked is the only way to tell groups apart on the Nodes page.
+func (c *Channel) checkGroupPolicy(ctx context.Context, senderID, groupID, senderName string) bool {
 	// allow_from may list group IDs next to user IDs: a listed group is
 	// allowed for every member under the allowlist policy.
 	if c.groupPolicy == "allowlist" && c.HasAllowList() && c.IsAllowed(groupID) {
@@ -341,7 +350,11 @@ func (c *Channel) checkGroupPolicy(ctx context.Context, senderID, groupID string
 	case channels.PolicyAllow:
 		return true
 	case channels.PolicyNeedsPairing:
-		c.sendPairingReply(ctx, "group:"+groupID, groupID, "")
+		var meta map[string]string
+		if name := channels.SanitizeDisplayName(senderName); name != "" {
+			meta = map[string]string{"requested_by": name}
+		}
+		c.sendPairingReply(ctx, "group:"+groupID, groupID, meta)
 		return false
 	default:
 		slog.Debug("zalo group message rejected by policy", "group_id", groupID, "policy", c.groupPolicy)
@@ -373,7 +386,11 @@ func (c *Channel) checkDMPolicy(ctx context.Context, senderID, chatID, displayNa
 	case channels.PolicyAllow:
 		return true
 	case channels.PolicyNeedsPairing:
-		c.sendPairingReply(ctx, senderID, chatID, displayName)
+		var meta map[string]string
+		if displayName != "" {
+			meta = map[string]string{"display_name": displayName}
+		}
+		c.sendPairingReply(ctx, senderID, chatID, meta)
 		return false
 	default:
 		slog.Debug("zalo message rejected by policy", "sender_id", senderID, "policy", c.dmPolicy)
@@ -381,7 +398,9 @@ func (c *Channel) checkDMPolicy(ctx context.Context, senderID, chatID, displayNa
 	}
 }
 
-func (c *Channel) sendPairingReply(ctx context.Context, senderID, chatID, displayName string) {
+// sendPairingReply creates a pairing request and sends the code. meta is
+// stored with the request and shown on the Nodes page.
+func (c *Channel) sendPairingReply(ctx context.Context, senderID, chatID string, meta map[string]string) {
 	ps := c.PairingService()
 	if ps == nil {
 		return
@@ -391,10 +410,6 @@ func (c *Channel) sendPairingReply(ctx context.Context, senderID, chatID, displa
 		return
 	}
 
-	var meta map[string]string
-	if displayName != "" {
-		meta = map[string]string{"display_name": displayName}
-	}
 	code, err := ps.RequestPairing(ctx, senderID, c.Name(), chatID, "default", meta)
 	if err != nil {
 		slog.Debug("zalo pairing request failed", "sender_id", senderID, "error", err)

@@ -7,6 +7,7 @@
   "pairedDevices": "Thiết bị đã ghép nối ({{count}})",
   "sender": "Người gửi: ",
   "chat": "Cuộc trò chuyện: ",
+  "groupRequestedBy": "Nhóm do {{name}} yêu cầu",
   "columns": {
     "channel": "Channel",
     "senderId": "Sender ID",

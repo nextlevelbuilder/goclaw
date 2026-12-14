@@ -40,6 +40,7 @@ export function NodesPage() {
     ...pairedDevices.map((d) => d.paired_by).filter(Boolean),
   ].filter(Boolean) as string[], [pendingPairings, pairedDevices]);
   const { resolve } = useContactResolver(senderIds);
+  const groupLabel = (name: string) => t("groupRequestedBy", { name });
   const isEmpty = pendingPairings.length === 0 && pairedDevices.length === 0;
   const showSkeleton = useDeferredLoading(loading && isEmpty);
   const [revokeTarget, setRevokeTarget] = useState<PairedDevice | null>(null);
@@ -79,7 +80,7 @@ export function NodesPage() {
                 </h3>
                 <div className="space-y-2">
                   {pendingPairings.map((p: PendingPairing) => {
-                    const sender = describeSender(p.sender_id, resolve, p.metadata);
+                    const sender = describeSender(p.sender_id, resolve, p.metadata, groupLabel);
                     return (
                     <div key={p.code} className="flex items-center justify-between rounded-lg border p-4">
                       <div>
@@ -143,7 +144,7 @@ export function NodesPage() {
                     </thead>
                     <tbody>
                       {pairedDevices.map((d: PairedDevice) => {
-                        const sender = describeSender(d.sender_id, resolve, d.metadata);
+                        const sender = describeSender(d.sender_id, resolve, d.metadata, groupLabel);
                         return (
                         <tr key={`${d.channel}-${d.sender_id}`} className="border-b last:border-0 hover:bg-muted/30">
                           <td className="px-4 py-3">
@@ -213,7 +214,7 @@ export function NodesPage() {
           open
           onOpenChange={() => setApproveTarget(null)}
           title={t("confirmApprove.title")}
-          description={t("confirmApprove.description", { channel: approveTarget.channel, senderId: senderText(approveTarget.sender_id, describeSender(approveTarget.sender_id, resolve, approveTarget.metadata)), code: approveTarget.code })}
+          description={t("confirmApprove.description", { channel: approveTarget.channel, senderId: senderText(approveTarget.sender_id, describeSender(approveTarget.sender_id, resolve, approveTarget.metadata, groupLabel)), code: approveTarget.code })}
           confirmLabel={t("confirmApprove.confirmLabel")}
           onConfirm={async () => {
             await approvePairing(approveTarget.code, approvePermanent);
@@ -236,7 +237,7 @@ export function NodesPage() {
           title={t(expiryTarget.expires_at == null ? "confirmExpiring.title" : "confirmPermanent.title")}
           description={t(
             expiryTarget.expires_at == null ? "confirmExpiring.description" : "confirmPermanent.description",
-            { channel: expiryTarget.channel, senderId: senderText(expiryTarget.sender_id, describeSender(expiryTarget.sender_id, resolve, expiryTarget.metadata)) },
+            { channel: expiryTarget.channel, senderId: senderText(expiryTarget.sender_id, describeSender(expiryTarget.sender_id, resolve, expiryTarget.metadata, groupLabel)) },
           )}
           confirmLabel={t(expiryTarget.expires_at == null ? "confirmExpiring.confirmLabel" : "confirmPermanent.confirmLabel")}
           onConfirm={async () => {
@@ -251,7 +252,7 @@ export function NodesPage() {
           open
           onOpenChange={() => setDenyTarget(null)}
           title={t("confirmDeny.title")}
-          description={t("confirmDeny.description", { channel: denyTarget.channel, senderId: senderText(denyTarget.sender_id, describeSender(denyTarget.sender_id, resolve, denyTarget.metadata)), code: denyTarget.code })}
+          description={t("confirmDeny.description", { channel: denyTarget.channel, senderId: senderText(denyTarget.sender_id, describeSender(denyTarget.sender_id, resolve, denyTarget.metadata, groupLabel)), code: denyTarget.code })}
           confirmLabel={t("confirmDeny.confirmLabel")}
           variant="destructive"
           onConfirm={async () => {
@@ -266,7 +267,7 @@ export function NodesPage() {
           open
           onOpenChange={() => setRevokeTarget(null)}
           title={t("confirmRevoke.title")}
-          description={t("confirmRevoke.description", { channel: revokeTarget.channel, senderId: senderText(revokeTarget.sender_id, describeSender(revokeTarget.sender_id, resolve, revokeTarget.metadata)) })}
+          description={t("confirmRevoke.description", { channel: revokeTarget.channel, senderId: senderText(revokeTarget.sender_id, describeSender(revokeTarget.sender_id, resolve, revokeTarget.metadata, groupLabel)) })}
           confirmLabel={t("confirmRevoke.confirmLabel")}
           variant="destructive"
           onConfirm={async () => {
