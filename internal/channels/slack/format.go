@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/nextlevelbuilder/goclaw/internal/channels"
 )
 
 // markdownToSlackMrkdwn converts standard markdown (LLM output) to Slack mrkdwn syntax.
@@ -36,7 +38,7 @@ func markdownToSlackMrkdwn(text string) string {
 
 	// Convert bold: **text** or __text__ -> *text*
 	text = reBoldDouble.ReplaceAllString(text, "*$1*")
-	text = reBoldUnderscore.ReplaceAllString(text, "*$1*")
+	text = channels.ReplaceUnderscoreBold(text, "*", "*")
 
 	// Convert strikethrough: ~~text~~ -> ~text~
 	text = reStrike.ReplaceAllString(text, "~$1~")
@@ -66,7 +68,6 @@ func markdownToSlackMrkdwn(text string) string {
 var (
 	reLink           = regexp.MustCompile(`\[([^\]]+)\]\(([^)]+)\)`)
 	reBoldDouble     = regexp.MustCompile(`\*\*(.+?)\*\*`)
-	reBoldUnderscore = regexp.MustCompile(`__(.+?)__`)
 	reStrike         = regexp.MustCompile(`~~(.+?)~~`)
 	reHeader         = regexp.MustCompile(`(?m)^#{1,6}\s+(.+)$`)
 	reHTMLBold       = regexp.MustCompile(`(?i)<(?:b|strong)>([\s\S]*?)</(?:b|strong)>`)

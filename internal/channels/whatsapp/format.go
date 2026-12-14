@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/nextlevelbuilder/goclaw/internal/channels"
 )
 
 // markdownToWhatsApp converts Markdown-formatted LLM output to WhatsApp's native
@@ -41,7 +43,7 @@ func markdownToWhatsApp(text string) string {
 
 	// Bold: **text** or __text__ → *text*
 	text = regexp.MustCompile(`\*\*(.+?)\*\*`).ReplaceAllString(text, "*$1*")
-	text = regexp.MustCompile(`__(.+?)__`).ReplaceAllString(text, "*$1*")
+	text = channels.ReplaceUnderscoreBold(text, "*", "*")
 
 	// Strikethrough: ~~text~~ → ~text~
 	text = regexp.MustCompile(`~~(.+?)~~`).ReplaceAllString(text, "~$1~")

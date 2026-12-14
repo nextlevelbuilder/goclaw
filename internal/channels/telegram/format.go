@@ -8,6 +8,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/mattn/go-runewidth"
+
+	"github.com/nextlevelbuilder/goclaw/internal/channels"
 )
 
 // --- Markdown to Telegram HTML conversion ---
@@ -65,7 +67,6 @@ func markdownToTelegramHTML(text string) string {
 	inlineCodes := extractInlineCodes(text)
 	text = inlineCodes.text
 
-
 	// Extract and protect bare URLs from italic parsing.
 	// URLs with underscores (e.g. syngas_dailymail_2026_ai) get broken by
 	// the italic regex which matches _text_ patterns inside URLs.
@@ -90,7 +91,7 @@ func markdownToTelegramHTML(text string) string {
 
 	// Bold
 	text = regexp.MustCompile(`\*\*(.+?)\*\*`).ReplaceAllString(text, "<b>$1</b>")
-	text = regexp.MustCompile(`__(.+?)__`).ReplaceAllString(text, "<b>$1</b>")
+	text = channels.ReplaceUnderscoreBold(text, "<b>", "</b>")
 
 	// Protect @mentions from italic conversion and convert to clickable Telegram links.
 	// In HTML parse_mode, Telegram does NOT auto-link @username — we must use <a> tags.

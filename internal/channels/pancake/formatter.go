@@ -4,6 +4,8 @@ import (
 	"log/slog"
 	"regexp"
 	"strings"
+
+	"github.com/nextlevelbuilder/goclaw/internal/channels"
 )
 
 // FormatOutbound formats agent response text for the target platform.
@@ -43,7 +45,7 @@ func formatForWhatsApp(content string) string {
 	// Convert **bold** → *bold* (WhatsApp format)
 	content = reDoubleBold.ReplaceAllString(content, "*$1*")
 	// Convert __italic__ → _italic_ (already matches WA format, just clean up __)
-	content = reDoubleUnderline.ReplaceAllString(content, "_$1_")
+	content = channels.ReplaceUnderscoreBold(content, "_", "_")
 	// Strip markdown headers
 	content = reHeader.ReplaceAllString(content, "$1")
 	// Strip inline code backticks (keep content)
@@ -85,7 +87,6 @@ func truncateRuneSafe(content string, limit int) string {
 var (
 	reBold           = regexp.MustCompile(`(?:\*\*|__)(.+?)(?:\*\*|__)`)
 	reDoubleBold     = regexp.MustCompile(`\*\*(.+?)\*\*`)
-	reDoubleUnderline = regexp.MustCompile(`__(.+?)__`)
 	reItalic         = regexp.MustCompile(`(?:\*|_)(.+?)(?:\*|_)`)
 	reCodeBlock      = regexp.MustCompile("(?s)```(?:[a-z]*)?\n?(.+?)```")
 	reInlineCode     = regexp.MustCompile("`(.+?)`")
