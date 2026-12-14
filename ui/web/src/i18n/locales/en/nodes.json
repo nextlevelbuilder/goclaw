@@ -7,6 +7,7 @@
   "pairedDevices": "Paired Devices ({{count}})",
   "sender": "Sender:",
   "chat": "Chat:",
+  "groupRequestedBy": "Group requested by {{name}}",
   "columns": {
     "channel": "Channel",
     "senderId": "Sender ID",

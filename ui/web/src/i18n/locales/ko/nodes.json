@@ -7,6 +7,7 @@
   "pairedDevices": "페어링된 기기 ({{count}}개)",
   "sender": "발신자:",
   "chat": "채팅:",
+  "groupRequestedBy": "{{name}}님이 요청한 그룹",
   "columns": {
     "channel": "채널",
     "senderId": "발신자 ID",

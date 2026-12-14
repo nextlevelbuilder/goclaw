@@ -40,6 +40,14 @@ describe("describeSender", () => {
     });
   });
 
+  it("labels a group by who asked to pair it when it has no name", () => {
+    const label = (name: string) => `Group requested by ${name}`;
+    expect(describeSender("group:zgr-1", resolve, { requested_by: "Le C" }, label)).toEqual({
+      primary: "Group requested by Le C",
+      secondary: "group:zgr-1",
+    });
+  });
+
   it("shows only the formatted ID when nothing is known", () => {
     expect(describeSender("444", resolve)).toEqual({ primary: "#444", secondary: null });
   });

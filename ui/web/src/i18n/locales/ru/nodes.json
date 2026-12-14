@@ -7,6 +7,7 @@
   "pairedDevices": "Привязанные устройства ({{count}})",
   "sender": "Отправитель:",
   "chat": "Чат:",
+  "groupRequestedBy": "Группа по запросу {{name}}",
   "columns": {
     "channel": "Канал",
     "senderId": "ID отправителя",
