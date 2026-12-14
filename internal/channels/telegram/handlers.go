@@ -200,7 +200,7 @@ func (c *Channel) handleMessage(ctx context.Context, update telego.Update) {
 				slog.Debug("telegram message rejected: sender not paired",
 					"user_id", userID, "username", user.Username, "dm_policy", dmPolicy,
 				)
-				c.sendPairingReply(ctx, message.Chat.ID, userID, user.Username)
+				c.sendPairingReply(ctx, message.Chat.ID, userID, user.Username, strings.TrimSpace(user.FirstName+" "+user.LastName))
 				return
 			}
 		}

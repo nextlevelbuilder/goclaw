@@ -176,7 +176,8 @@ func (s *PGContactStore) GetContactsBySenderIDs(ctx context.Context, senderIDs [
 	query := fmt.Sprintf(`SELECT DISTINCT ON (sender_id)
 		id, channel_type, channel_instance, sender_id, user_id,
 		COALESCE(NULLIF(metadata->>'display_title', ''), display_name), username, avatar_url, peer_kind, contact_type, thread_id, thread_type, merged_id,
-		first_seen_at, last_seen_at
+		first_seen_at, last_seen_at,
+		(SELECT tu.user_id FROM tenant_users tu WHERE tu.id = channel_contacts.merged_id AND tu.tenant_id = channel_contacts.tenant_id)
 		FROM channel_contacts
 		WHERE sender_id IN (%s) AND tenant_id = %s
 		ORDER BY sender_id, last_seen_at DESC`, strings.Join(placeholders, ","), tenantPH)
@@ -193,7 +194,7 @@ func (s *PGContactStore) GetContactsBySenderIDs(ctx context.Context, senderIDs [
 		if err := rows.Scan(
 			&c.ID, &c.ChannelType, &c.ChannelInstance, &c.SenderID, &c.UserID,
 			&c.DisplayName, &c.Username, &c.AvatarURL, &c.PeerKind, &c.ContactType, &c.ThreadID, &c.ThreadType, &c.MergedID,
-			&c.FirstSeenAt, &c.LastSeenAt,
+			&c.FirstSeenAt, &c.LastSeenAt, &c.TenantUserID,
 		); err != nil {
 			return nil, err
 		}

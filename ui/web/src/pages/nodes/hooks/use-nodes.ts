@@ -14,6 +14,8 @@ export interface PendingPairing {
   account_id: string;
   created_at: number;
   expires_at: number;
+  /** Sender details saved by the channel (display_name, username, chat_title). */
+  metadata?: Record<string, string>;
 }
 
 export interface PairedDevice {
@@ -24,6 +26,8 @@ export interface PairedDevice {
   paired_by: string;
   /** Unix ms; null means the pairing never expires, 0 means it expires on an unknown date. */
   expires_at: number | null;
+  /** Sender details saved by the channel (display_name, username, chat_title). */
+  metadata?: Record<string, string>;
 }
 
 export function useNodes() {

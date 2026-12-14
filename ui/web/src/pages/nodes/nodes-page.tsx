@@ -19,6 +19,7 @@ import { useMinLoading } from "@/hooks/use-min-loading";
 import { useDeferredLoading } from "@/hooks/use-deferred-loading";
 import { useContactResolver } from "@/hooks/use-contact-resolver";
 import { formatUserLabel } from "@/lib/format-user-label";
+import { describeSender, senderText } from "@/lib/describe-sender";
 
 export function NodesPage() {
   const { t } = useTranslation("nodes");
@@ -77,17 +78,21 @@ export function NodesPage() {
                   {t("pendingRequests", { count: pendingPairings.length })}
                 </h3>
                 <div className="space-y-2">
-                  {pendingPairings.map((p: PendingPairing) => (
+                  {pendingPairings.map((p: PendingPairing) => {
+                    const sender = describeSender(p.sender_id, resolve, p.metadata);
+                    return (
                     <div key={p.code} className="flex items-center justify-between rounded-lg border p-4">
                       <div>
                         <div className="flex items-center gap-2">
                           <Badge variant="outline">{p.channel}</Badge>
                           <span className="font-mono text-sm font-medium">{p.code}</span>
                         </div>
-                        <div className="mt-1 text-xs text-muted-foreground">
-                          {t("sender")}{formatUserLabel(p.sender_id, resolve)}
-                          {p.chat_id && ` | ${t("chat")}${p.chat_id}`}
-                          {" | "}
+                        <div className="mt-1 text-sm">
+                          {t("sender")}<span className="font-medium">{sender.primary}</span>
+                        </div>
+                        <div className="mt-0.5 text-xs text-muted-foreground">
+                          {sender.secondary && `${sender.secondary} | `}
+                          {p.chat_id && `${t("chat")}${p.chat_id} | `}
                           {formatRelativeTime(new Date(p.created_at))}
                         </div>
                       </div>
@@ -112,7 +117,8 @@ export function NodesPage() {
                         </Button>
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -136,12 +142,19 @@ export function NodesPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {pairedDevices.map((d: PairedDevice) => (
+                      {pairedDevices.map((d: PairedDevice) => {
+                        const sender = describeSender(d.sender_id, resolve, d.metadata);
+                        return (
                         <tr key={`${d.channel}-${d.sender_id}`} className="border-b last:border-0 hover:bg-muted/30">
                           <td className="px-4 py-3">
                             <Badge variant="outline">{d.channel}</Badge>
                           </td>
-                          <td className="px-4 py-3 font-medium">{formatUserLabel(d.sender_id, resolve)}</td>
+                          <td className="px-4 py-3">
+                            <div className="font-medium">{sender.primary}</div>
+                            {sender.secondary && (
+                              <div className="text-xs text-muted-foreground">{sender.secondary}</div>
+                            )}
+                          </td>
                           <td className="px-4 py-3 text-muted-foreground">
                             {formatDate(new Date(d.paired_at))}
                           </td>
@@ -184,7 +197,8 @@ export function NodesPage() {
                             </Button>
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -199,7 +213,7 @@ export function NodesPage() {
           open
           onOpenChange={() => setApproveTarget(null)}
           title={t("confirmApprove.title")}
-          description={t("confirmApprove.description", { channel: approveTarget.channel, senderId: approveTarget.sender_id, code: approveTarget.code })}
+          description={t("confirmApprove.description", { channel: approveTarget.channel, senderId: senderText(approveTarget.sender_id, describeSender(approveTarget.sender_id, resolve, approveTarget.metadata)), code: approveTarget.code })}
           confirmLabel={t("confirmApprove.confirmLabel")}
           onConfirm={async () => {
             await approvePairing(approveTarget.code, approvePermanent);
@@ -222,7 +236,7 @@ export function NodesPage() {
           title={t(expiryTarget.expires_at == null ? "confirmExpiring.title" : "confirmPermanent.title")}
           description={t(
             expiryTarget.expires_at == null ? "confirmExpiring.description" : "confirmPermanent.description",
-            { channel: expiryTarget.channel, senderId: expiryTarget.sender_id },
+            { channel: expiryTarget.channel, senderId: senderText(expiryTarget.sender_id, describeSender(expiryTarget.sender_id, resolve, expiryTarget.metadata)) },
           )}
           confirmLabel={t(expiryTarget.expires_at == null ? "confirmExpiring.confirmLabel" : "confirmPermanent.confirmLabel")}
           onConfirm={async () => {
@@ -237,7 +251,7 @@ export function NodesPage() {
           open
           onOpenChange={() => setDenyTarget(null)}
           title={t("confirmDeny.title")}
-          description={t("confirmDeny.description", { channel: denyTarget.channel, senderId: denyTarget.sender_id, code: denyTarget.code })}
+          description={t("confirmDeny.description", { channel: denyTarget.channel, senderId: senderText(denyTarget.sender_id, describeSender(denyTarget.sender_id, resolve, denyTarget.metadata)), code: denyTarget.code })}
           confirmLabel={t("confirmDeny.confirmLabel")}
           variant="destructive"
           onConfirm={async () => {
@@ -252,7 +266,7 @@ export function NodesPage() {
           open
           onOpenChange={() => setRevokeTarget(null)}
           title={t("confirmRevoke.title")}
-          description={t("confirmRevoke.description", { channel: revokeTarget.channel, senderId: revokeTarget.sender_id })}
+          description={t("confirmRevoke.description", { channel: revokeTarget.channel, senderId: senderText(revokeTarget.sender_id, describeSender(revokeTarget.sender_id, resolve, revokeTarget.metadata)) })}
           confirmLabel={t("confirmRevoke.confirmLabel")}
           variant="destructive"
           onConfirm={async () => {

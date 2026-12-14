@@ -128,3 +128,47 @@ func TestStoreContact_TenantIsolation(t *testing.T) {
 		}
 	}
 }
+
+// GetContactsBySenderIDs returns the user_id of the tenant user a contact is
+// merged into, so the Nodes page can show it instead of a raw sender ID.
+func TestStoreContact_GetBySenderIDs_TenantUserID(t *testing.T) {
+	db := testDB(t)
+	tenantID, _ := seedTenantAgent(t, db)
+	ctx := tenantCtx(tenantID)
+	s := pg.NewPGContactStore(db)
+
+	merged := "sender-" + uuid.New().String()[:8]
+	unmerged := "sender-" + uuid.New().String()[:8]
+	for _, sender := range []string{merged, unmerged} {
+		if err := s.UpsertContact(ctx, "telegram", "bot-tu", sender, sender, "Name "+sender, "", "direct", "user", "", ""); err != nil {
+			t.Fatalf("UpsertContact %s: %v", sender, err)
+		}
+	}
+
+	tenantUserID := uuid.New()
+	if _, err := db.Exec(`INSERT INTO tenant_users (id, tenant_id, user_id, role) VALUES ($1, $2, $3, 'member')`,
+		tenantUserID, tenantID, "thanhvt"); err != nil {
+		t.Fatalf("seed tenant user: %v", err)
+	}
+	before, err := s.GetContactsBySenderIDs(ctx, []string{merged})
+	if err != nil {
+		t.Fatalf("GetContactsBySenderIDs before merge: %v", err)
+	}
+	if err := s.MergeContacts(ctx, []uuid.UUID{before[merged].ID}, tenantUserID); err != nil {
+		t.Fatalf("MergeContacts: %v", err)
+	}
+
+	got, err := s.GetContactsBySenderIDs(ctx, []string{merged, unmerged})
+	if err != nil {
+		t.Fatalf("GetContactsBySenderIDs: %v", err)
+	}
+	if tu := got[merged].TenantUserID; tu == nil || *tu != "thanhvt" {
+		t.Errorf("merged contact: TenantUserID = %v, want thanhvt", tu)
+	}
+	if tu := got[unmerged].TenantUserID; tu != nil {
+		t.Errorf("unmerged contact: TenantUserID = %q, want nil", *tu)
+	}
+	if dn := got[unmerged].DisplayName; dn == nil || *dn != "Name "+unmerged {
+		t.Errorf("unmerged contact: DisplayName = %v, want %q", dn, "Name "+unmerged)
+	}
+}
