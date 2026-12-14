@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/nextlevelbuilder/goclaw/internal/channels"
 )
 
 // --- Markdown → Bitrix24 BBCode conversion ---
@@ -153,7 +155,7 @@ func markdownToBitrixBBCode(text string) string {
 
 	// Bold: **text** or __text__ → [b]text[/b]
 	text = regexp.MustCompile(`\*\*(.+?)\*\*`).ReplaceAllString(text, "[b]$1[/b]")
-	text = regexp.MustCompile(`__(.+?)__`).ReplaceAllString(text, "[b]$1[/b]")
+	text = channels.ReplaceUnderscoreBold(text, "[b]", "[/b]")
 
 	// Italic: *text* or _text_ → [i]text[/i]
 	// Guard against intra-word underscores (snake_case identifiers) — only
@@ -554,7 +556,7 @@ func bxRenderTableCellMarkdown(cell string) string {
 	cell = regexp.MustCompile(`!\[([^\]]*)\]\(([^)]+)\)`).ReplaceAllString(cell, "[url=$2]$1[/url]")
 	cell = regexp.MustCompile(`\[([^\]]+)\]\(([^)]+)\)`).ReplaceAllString(cell, "[url=$2]$1[/url]")
 	cell = regexp.MustCompile(`\*\*(.+?)\*\*`).ReplaceAllString(cell, "[b]$1[/b]")
-	cell = regexp.MustCompile(`__(.+?)__`).ReplaceAllString(cell, "[b]$1[/b]")
+	cell = channels.ReplaceUnderscoreBold(cell, "[b]", "[/b]")
 	cell = regexp.MustCompile(`~~(.+?)~~`).ReplaceAllString(cell, "[s]$1[/s]")
 	cell = regexp.MustCompile("`([^`\\n]+?)`").ReplaceAllString(cell, "[i]$1[/i]")
 
