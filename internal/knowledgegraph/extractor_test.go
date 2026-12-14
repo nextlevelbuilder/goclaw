@@ -1,8 +1,11 @@
 package knowledgegraph
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
+
+	"github.com/nextlevelbuilder/goclaw/internal/providers"
 )
 
 func TestSanitizeJSON(t *testing.T) {
@@ -157,6 +160,77 @@ func TestStripCodeBlock(t *testing.T) {
 			got := stripCodeBlock(tt.input)
 			if got != tt.want {
 				t.Errorf("stripCodeBlock():\n  got:  %s\n  want: %s", got, tt.want)
+			}
+		})
+	}
+}
+
+type stubKGProvider struct {
+	content string
+}
+
+func (s *stubKGProvider) Chat(ctx context.Context, req providers.ChatRequest) (*providers.ChatResponse, error) {
+	return &providers.ChatResponse{Content: s.content}, nil
+}
+
+func (s *stubKGProvider) ChatStream(ctx context.Context, req providers.ChatRequest, onChunk func(providers.StreamChunk)) (*providers.ChatResponse, error) {
+	return s.Chat(ctx, req)
+}
+
+func (s *stubKGProvider) DefaultModel() string { return "stub" }
+func (s *stubKGProvider) Name() string         { return "stub" }
+
+func TestExtract_LeadingThinkBlock(t *testing.T) {
+	const payload = `{"entities":[{"external_id":"alice","name":"Alice","entity_type":"person","confidence":0.9}],"relations":[]}`
+
+	cases := []struct {
+		name     string
+		content  string
+		wantName string
+		wantErr  bool
+	}{
+		{
+			name:     "leading think before JSON",
+			content:  "<think>plan entities</think>\n" + payload,
+			wantName: "Alice",
+		},
+		{
+			name:     "multiple leading think blocks and code fence",
+			content:  "<think>first</think>\n<think>second</think>\n```json\n" + payload + "\n```",
+			wantName: "Alice",
+		},
+		{
+			name:     "think inside code fence",
+			content:  "```json\n<think>inside fence</think>\n" + payload + "\n```",
+			wantName: "Alice",
+		},
+		{
+			name:     "think inside JSON string value preserved",
+			content:  `{"entities":[{"external_id":"alice","name":"<think>Alice</think>","entity_type":"person","confidence":0.9}],"relations":[]}`,
+			wantName: "<think>Alice</think>",
+		},
+		{
+			name:    "unclosed leading think fails parse",
+			content: "<think>still thinking\n" + payload,
+			wantErr: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ext := NewExtractor(&stubKGProvider{content: tc.content}, "stub", 0.5)
+			res, err := ext.Extract(context.Background(), "Alice works here.")
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected error, got %+v", res)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Extract() error = %v", err)
+			}
+			if len(res.Entities) != 1 || res.Entities[0].Name != tc.wantName {
+				t.Fatalf("entities = %+v, want single entity named %q", res.Entities, tc.wantName)
 			}
 		})
 	}
