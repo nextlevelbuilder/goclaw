@@ -293,12 +293,20 @@ func (p *OllamaProvider) buildRequest(ctx context.Context, req ChatRequest, stre
 		model = p.defaultModel
 	}
 
+	toolNameByID := buildToolNameIndex(req.Messages)
 	msgs := make([]ollamaapi.Message, 0, len(req.Messages))
 	for _, m := range req.Messages {
 		msg := ollamaapi.Message{
 			Role:       m.Role,
 			Content:    m.Content,
 			ToolCallID: m.ToolCallID,
+		}
+		if m.Role == "tool" {
+			name := m.ToolName
+			if name == "" {
+				name = toolNameByID[m.ToolCallID]
+			}
+			msg.ToolName = name
 		}
 		// Native /api/chat takes raw image bytes; URL-only images are not supported.
 		for _, img := range m.Images {

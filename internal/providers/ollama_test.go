@@ -271,3 +271,44 @@ func TestOllamaProvider_WithAPIKeySendsBearerAuth(t *testing.T) {
 	assert.Empty(t, showAuth, "/api/show should have no Authorization header without key")
 	assert.Empty(t, chatAuth, "/api/chat should have no Authorization header without key")
 }
+
+// TestOllamaBuildRequest_ToolResultSetsToolName verifies that role="tool"
+// messages populate ollamaapi.Message.ToolName from Message.ToolName or, when
+// absent (e.g. legacy history), by resolving ToolCallID against prior assistant
+// tool calls.
+func TestOllamaBuildRequest_ToolResultSetsToolName(t *testing.T) {
+	p := NewOllamaProvider("ollama", "http://localhost:11434", "llama3.3", nil, nil)
+	req := ChatRequest{
+		Messages: []Message{
+			{Role: "user", Content: "check weather and time"},
+			{
+				Role: "assistant",
+				ToolCalls: []ToolCall{
+					{ID: "call_1", Name: "get_weather", Arguments: map[string]any{"city": "Paris"}},
+					{ID: "call_2", Name: "stale_name", Arguments: map[string]any{}},
+				},
+			},
+			// Fallback via ToolCallID when Message.ToolName is empty.
+			{Role: "tool", ToolCallID: "call_1", Content: `{"temp":20}`},
+			// Explicit Message.ToolName takes precedence over index.
+			{Role: "tool", ToolCallID: "call_2", ToolName: "get_time", Content: `{"time":"12:00"}`},
+			// Explicit Message.ToolName works even without a matching assistant tool_call.
+			{Role: "tool", ToolCallID: "call_pruned", ToolName: "lookup", Content: "ok"},
+		},
+	}
+
+	ollamaReq := p.buildRequest(context.Background(), req, false)
+	require.Len(t, ollamaReq.Messages, 5)
+
+	assert.Empty(t, ollamaReq.Messages[0].ToolName)
+	assert.Empty(t, ollamaReq.Messages[1].ToolName)
+
+	assert.Equal(t, "get_weather", ollamaReq.Messages[2].ToolName)
+	assert.Equal(t, "call_1", ollamaReq.Messages[2].ToolCallID)
+
+	assert.Equal(t, "get_time", ollamaReq.Messages[3].ToolName)
+	assert.Equal(t, "call_2", ollamaReq.Messages[3].ToolCallID)
+
+	assert.Equal(t, "lookup", ollamaReq.Messages[4].ToolName)
+	assert.Equal(t, "call_pruned", ollamaReq.Messages[4].ToolCallID)
+}
