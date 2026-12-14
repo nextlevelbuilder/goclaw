@@ -64,6 +64,7 @@ type ChannelsConfig struct {
 	Telegram          TelegramConfig           `json:"telegram"`
 	Discord           DiscordConfig            `json:"discord"`
 	Slack             SlackConfig              `json:"slack"`
+	Mattermost        MattermostConfig         `json:"mattermost"`
 	WhatsApp          WhatsAppConfig           `json:"whatsapp"`
 	Zalo              ZaloConfig               `json:"zalo"`
 	ZaloPersonal      ZaloPersonalConfig       `json:"zalo_personal"`
@@ -128,6 +129,7 @@ type TelegramGroupConfig struct {
 	Skills         []string                        `json:"skills,omitempty"`          // skill whitelist (nil = all, [] = none)
 	Tools          []string                        `json:"tools,omitempty"`           // tool allow list (nil = all, supports "group:xxx")
 	SystemPrompt   string                          `json:"system_prompt,omitempty"`   // extra system prompt for this group
+	AgentID        string                          `json:"agent_id,omitempty"`        // route this group's inbound messages to the named agent (agent_key or UUID); "" = channel default
 	Topics         map[string]*TelegramTopicConfig `json:"topics,omitempty"`          // per-topic overrides (key: thread ID string)
 	Quota          *QuotaWindow                    `json:"quota,omitempty"`           // per-group quota override
 }
@@ -143,6 +145,7 @@ type TelegramTopicConfig struct {
 	Enabled        *bool               `json:"enabled,omitempty"`
 	AllowFrom      FlexibleStringSlice `json:"allow_from,omitempty"`
 	SystemPrompt   string              `json:"system_prompt,omitempty"`
+	AgentID        string              `json:"agent_id,omitempty"` // route this topic's inbound messages to the named agent (agent_key or UUID); "" = inherit group/channel default
 }
 
 type DiscordConfig struct {
@@ -182,6 +185,24 @@ type SlackConfig struct {
 	DebounceDelay  *int                `json:"debounce_delay,omitempty"`  // ms delay before dispatching rapid messages (default 300, 0=disabled)
 	ThreadTTL      *int                `json:"thread_ttl,omitempty"`      // hours before thread participation expires (default 24, 0=disabled — always require @mention)
 	MediaMaxBytes  int64               `json:"media_max_bytes,omitempty"` // max file download size in bytes (default 20MB)
+}
+
+type MattermostConfig struct {
+	Enabled         bool                `json:"enabled"`
+	ServerURL       string              `json:"server_url"`                   // e.g. "https://chat.example.com" (http allowed for internal servers)
+	BotToken        string              `json:"bot_token"`                    // bot account access token or personal access token
+	AllowFrom       FlexibleStringSlice `json:"allow_from"`                   // user IDs or channel IDs
+	DMPolicy        string              `json:"dm_policy,omitempty"`          // "pairing" (default), "allowlist", "open", "disabled"
+	GroupPolicy     string              `json:"group_policy,omitempty"`       // "open" (default; DB instances default to "pairing"), "pairing", "allowlist", "disabled"
+	RequireMention  *bool               `json:"require_mention,omitempty"`    // require @bot mention in channels (default true)
+	HistoryLimit    int                 `json:"history_limit,omitempty"`      // max pending channel messages for context (default 50)
+	DMStream        *bool               `json:"dm_stream,omitempty"`          // enable streaming for DMs (default false)
+	GroupStream     *bool               `json:"group_stream,omitempty"`       // enable streaming for channels (default false)
+	ReactionLevel   string              `json:"reaction_level,omitempty"`     // "off" (default), "minimal", "full"
+	BlockReply      *bool               `json:"block_reply,omitempty"`        // override gateway block_reply (nil = inherit)
+	ChatBehavior    *ChatBehaviorConfig `json:"chat_behavior,omitempty"`      // override gateway chat behavior (nil = inherit)
+	ThreadTTL       *int                `json:"thread_ttl,omitempty"`         // hours before thread participation expires (default 24, 0=always require @mention)
+	GroupDMAsDirect *bool               `json:"group_dm_as_direct,omitempty"` // answer group DMs (channel type G) flat like DMs, without mention or threads; still group peers (default false = like channels)
 }
 
 type WhatsAppConfig struct {
@@ -287,7 +308,7 @@ type ProvidersConfig struct {
 
 // VertexConfig configures Google Cloud Vertex AI.
 // Credentials precedence: APIKey (inline JSON) > CredentialsFile (path) > ADC (both empty).
-// ProjectID and Region are required; Model optional (defaults to google/gemini-2.0-flash-001).
+// ProjectID and Region are required; Model optional (defaults to google/gemini-3.8-flash).
 type VertexConfig struct {
 	APIKey          string `json:"api_key,omitempty"`          // service account JSON inline (secret — never persist in config.json)
 	CredentialsFile string `json:"credentials_file,omitempty"` // path to service account JSON file
@@ -589,7 +610,7 @@ type SessionsConfig struct {
 // TtsConfig configures text-to-speech.
 // Matching TS src/config/types.tts.ts.
 type TtsConfig struct {
-	Provider     string                `json:"provider,omitempty"`   // "openai", "openai_compat", "elevenlabs", "edge", "minimax", "gemini"
+	Provider     string                `json:"provider,omitempty"`   // "openai", "openai_compat", "elevenlabs", "edge", "minimax", "gemini", "dashscope"
 	Auto         string                `json:"auto,omitempty"`       // "off" (default), "always", "inbound", "tagged"
 	Mode         string                `json:"mode,omitempty"`       // "final" (default), "all"
 	MaxLength    int                   `json:"max_length,omitempty"` // max text length before truncation (default 1500)
@@ -600,6 +621,7 @@ type TtsConfig struct {
 	Edge         TtsEdgeConfig         `json:"edge"`
 	MiniMax      TtsMiniMaxConfig      `json:"minimax"`
 	Gemini       TtsGeminiConfig       `json:"gemini"`
+	DashScope    TtsDashScopeConfig    `json:"dashscope"`
 }
 
 // TtsOpenAICompatConfig configures a self-hosted OpenAI-compatible audio
@@ -625,6 +647,15 @@ type TtsGeminiConfig struct {
 	Voice    string `json:"voice,omitempty"`    // default "Kore"
 	Model    string `json:"model,omitempty"`    // default "gemini-2.5-flash-preview-tts"
 	Speakers string `json:"speakers,omitempty"` // JSON-encoded []SpeakerVoice for multi-speaker mode
+}
+
+// TtsDashScopeConfig configures the Alibaba DashScope / Model Studio Token Plan TTS provider.
+type TtsDashScopeConfig struct {
+	APIKey  string `json:"api_key,omitempty"`  // required; supports DashScope or Token Plan (sk-sp-*) keys
+	APIBase string `json:"api_base,omitempty"` // optional; defaults to https://dashscope-intl.aliyuncs.com (supports Token Plan URLs)
+	Model   string `json:"model,omitempty"`    // default "qwen3-tts-flash"
+	Voice   string `json:"voice,omitempty"`    // default "Cherry"
+	Format  string `json:"format,omitempty"`   // default "mp3"
 }
 
 // TtsOpenAIConfig configures the OpenAI TTS provider.

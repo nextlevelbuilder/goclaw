@@ -85,6 +85,32 @@ func applyStrictMode(schema map[string]any, depth int) map[string]any {
 	return schema
 }
 
+// hasOpenMap reports whether any object in the schema accepts arbitrary keys
+// (additionalProperties set to true or to a schema), e.g. a headers or metadata
+// map. OpenAI strict mode only accepts additionalProperties:false, so such a
+// tool fails the whole request if sent as strict.
+func hasOpenMap(profile SchemaProfile, params map[string]any) bool {
+	// Normalize without the strict transform first, so maps behind $ref are seen.
+	profile.StrictToolMode = false
+
+	found := false
+	var walk func(schema map[string]any, depth int) map[string]any
+	walk = func(schema map[string]any, depth int) map[string]any {
+		if found || depth > maxSchemaDepth {
+			return schema
+		}
+		if ap, ok := schema["additionalProperties"]; ok && ap != false {
+			found = true
+			return schema
+		}
+		return walkSchema(schema, func(child map[string]any) map[string]any {
+			return walk(child, depth+1)
+		})
+	}
+	walk(normalizeWithProfile(profile, params), 0)
+	return found
+}
+
 // IsMultiActionSchema detects tool schemas using the multi-action pattern:
 // a top-level "action" property with an "enum" list of 2+ values.
 // These tools have many optional params shared across actions;

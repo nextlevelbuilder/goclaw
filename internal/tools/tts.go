@@ -77,7 +77,7 @@ func (t *TtsTool) Parameters() map[string]any {
 			},
 			"provider": map[string]any{
 				"type":        "string",
-				"description": "TTS provider: openai, elevenlabs, edge, minimax, gemini. Optional — uses configured primary if omitted.",
+				"description": "TTS provider: openai, elevenlabs, edge, minimax, gemini, dashscope. Optional — uses configured primary if omitted.",
 			},
 		},
 		"required": []string{"text"},

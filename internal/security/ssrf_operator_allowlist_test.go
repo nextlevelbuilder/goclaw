@@ -51,6 +51,8 @@ func TestParseOperatorAllowedCIDRs_RefusesProtectedRanges(t *testing.T) {
 		{"link-local exactly", "169.254.0.0/16"},
 		{"cloud metadata host", "169.254.169.254/32"},
 		{"a wider range swallowing link-local", "169.0.0.0/8"},
+		{"Alibaba Cloud metadata host", "100.100.100.200/32"},
+		{"shared address space swallowing Alibaba metadata", "100.64.0.0/10"},
 		{"everything", "0.0.0.0/0"},
 		{"multicast", "224.0.0.0/4"},
 		{"unspecified", "0.0.0.0/32"},

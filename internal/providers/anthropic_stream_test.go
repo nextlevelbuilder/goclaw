@@ -301,3 +301,197 @@ func TestStreamChat_RedactedThinkingPassback(t *testing.T) {
 		t.Errorf("data = %v, want encrypted-blob", blocks[0]["data"])
 	}
 }
+
+// TestStreamChat_MessageDeltaUsage verifies that input and cache token counts
+// sent in message_delta (cumulative usage, as some Anthropic-compatible
+// endpoints do) override the placeholder values from message_start, and that
+// absent/zero fields in message_delta do not wipe the earlier counts.
+func TestStreamChat_MessageDeltaUsage(t *testing.T) {
+	run := func(t *testing.T, startUsage, deltaUsage string) *ChatResponse {
+		t.Helper()
+		events := []string{
+			"event: message_start\n",
+			`data: {"message":{"usage":` + startUsage + `}}` + "\n\n",
+
+			"event: content_block_start\n",
+			`data: {"index":0,"content_block":{"type":"text","text":""}}` + "\n\n",
+
+			"event: content_block_delta\n",
+			`data: {"index":0,"delta":{"type":"text_delta","text":"hi"}}` + "\n\n",
+
+			"event: content_block_stop\n",
+			"data: {}\n\n",
+
+			"event: message_delta\n",
+			`data: {"delta":{"stop_reason":"end_turn"},"usage":` + deltaUsage + `}` + "\n\n",
+
+			"event: message_stop\n",
+			"data: {}\n\n",
+		}
+		server := newAnthropicSSEServer(t, events)
+		p := newTestAnthropicProvider(server.URL)
+		result, err := p.ChatStream(context.Background(), ChatRequest{
+			Model:    "claude-sonnet-4-5-20250929",
+			Messages: []Message{{Role: "user", Content: "hello"}},
+		}, nil)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if result == nil || result.Usage == nil {
+			t.Fatal("expected non-nil result with usage")
+		}
+		return result
+	}
+
+	t.Run("delta overrides start", func(t *testing.T) {
+		r := run(t,
+			`{"input_tokens":1,"output_tokens":1}`,
+			`{"input_tokens":500,"cache_creation_input_tokens":40,"cache_read_input_tokens":300,"output_tokens":20}`)
+		u := r.Usage
+		if u.PromptTokens != 500 || u.CacheCreationTokens != 40 || u.CacheReadTokens != 300 || u.CompletionTokens != 20 {
+			t.Errorf("usage = %+v, want prompt=500 cacheCreate=40 cacheRead=300 completion=20", u)
+		}
+		if u.TotalTokens != 520 {
+			t.Errorf("TotalTokens = %d, want 520", u.TotalTokens)
+		}
+	})
+
+	t.Run("delta without input keeps start", func(t *testing.T) {
+		r := run(t,
+			`{"input_tokens":10,"cache_creation_input_tokens":4,"cache_read_input_tokens":6}`,
+			`{"output_tokens":20}`)
+		u := r.Usage
+		if u.PromptTokens != 10 || u.CacheCreationTokens != 4 || u.CacheReadTokens != 6 || u.CompletionTokens != 20 {
+			t.Errorf("usage = %+v, want prompt=10 cacheCreate=4 cacheRead=6 completion=20", u)
+		}
+	})
+}
+
+// TestStreamChat_UnsupportedBlockDoesNotCorruptRawContentBlocks verifies that
+// an unsupported content block type (e.g. server_tool_use) does not leave an
+// invalid JSON placeholder in rawContentBlocks that would cause json.Marshal
+// to fail and silently drop RawAssistantContent.
+func TestStreamChat_UnsupportedBlockDoesNotCorruptRawContentBlocks(t *testing.T) {
+	events := []string{
+		"event: message_start\n",
+		`data: {"message":{"usage":{"input_tokens":10}}}` + "\n\n",
+
+		"event: content_block_start\n",
+		`data: {"index":0,"content_block":{"type":"thinking","thinking":""}}` + "\n\n",
+		"event: content_block_delta\n",
+		`data: {"index":0,"delta":{"type":"thinking_delta","thinking":"reasoning"}}` + "\n\n",
+		"event: content_block_delta\n",
+		`data: {"index":0,"delta":{"type":"signature_delta","signature":"sig-123"}}` + "\n\n",
+		"event: content_block_stop\n",
+		"data: {}\n\n",
+
+		"event: content_block_start\n",
+		`data: {"index":1,"content_block":{"type":"server_tool_use","id":"srv_1","name":"web_search"}}` + "\n\n",
+		"event: content_block_stop\n",
+		"data: {}\n\n",
+
+		"event: content_block_start\n",
+		`data: {"index":2,"content_block":{"type":"tool_use","id":"toolu_1","name":"get_weather"}}` + "\n\n",
+		"event: content_block_delta\n",
+		`data: {"index":2,"delta":{"type":"input_json_delta","partial_json":"{\"city\":\"NYC\"}"}}` + "\n\n",
+		"event: content_block_stop\n",
+		"data: {}\n\n",
+
+		"event: message_delta\n",
+		`data: {"delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":20}}` + "\n\n",
+		"event: message_stop\n",
+		"data: {}\n\n",
+	}
+
+	server := newAnthropicSSEServer(t, events)
+	p := newTestAnthropicProvider(server.URL)
+
+	result, err := p.ChatStream(context.Background(), ChatRequest{
+		Model:    "claude-sonnet-4-5-20250929",
+		Messages: []Message{{Role: "user", Content: "weather?"}},
+	}, nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(result.RawAssistantContent) == 0 {
+		t.Fatal("expected non-empty RawAssistantContent, got empty")
+	}
+
+	var blocks []map[string]any
+	if err := json.Unmarshal(result.RawAssistantContent, &blocks); err != nil {
+		t.Fatalf("decode RawAssistantContent: %v", err)
+	}
+	if len(blocks) != 2 {
+		t.Fatalf("blocks = %d, want 2 (thinking + tool_use)", len(blocks))
+	}
+	if blocks[0]["type"] != "thinking" || blocks[0]["signature"] != "sig-123" {
+		t.Errorf("block 0 = %v, want thinking with signature sig-123", blocks[0])
+	}
+	if blocks[1]["type"] != "tool_use" || blocks[1]["id"] != "toolu_1" {
+		t.Errorf("block 1 = %v, want tool_use with id toolu_1", blocks[1])
+	}
+}
+
+// TestStreamChat_MultipleTextBlocksNotDuplicated verifies that each text block
+// in RawAssistantContent contains only its own text deltas rather than the
+// entire accumulated result.Content.
+func TestStreamChat_MultipleTextBlocksNotDuplicated(t *testing.T) {
+	events := []string{
+		"event: message_start\n",
+		`data: {"message":{"usage":{"input_tokens":10}}}` + "\n\n",
+
+		"event: content_block_start\n",
+		`data: {"index":0,"content_block":{"type":"text","text":""}}` + "\n\n",
+		"event: content_block_delta\n",
+		`data: {"index":0,"delta":{"type":"text_delta","text":"first "}}` + "\n\n",
+		"event: content_block_stop\n",
+		"data: {}\n\n",
+
+		"event: content_block_start\n",
+		`data: {"index":1,"content_block":{"type":"tool_use","id":"toolu_1","name":"lookup"}}` + "\n\n",
+		"event: content_block_delta\n",
+		`data: {"index":1,"delta":{"type":"input_json_delta","partial_json":"{}"}}` + "\n\n",
+		"event: content_block_stop\n",
+		"data: {}\n\n",
+
+		"event: content_block_start\n",
+		`data: {"index":2,"content_block":{"type":"text","text":""}}` + "\n\n",
+		"event: content_block_delta\n",
+		`data: {"index":2,"delta":{"type":"text_delta","text":"second"}}` + "\n\n",
+		"event: content_block_stop\n",
+		"data: {}\n\n",
+
+		"event: message_delta\n",
+		`data: {"delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":20}}` + "\n\n",
+		"event: message_stop\n",
+		"data: {}\n\n",
+	}
+
+	server := newAnthropicSSEServer(t, events)
+	p := newTestAnthropicProvider(server.URL)
+
+	result, err := p.ChatStream(context.Background(), ChatRequest{
+		Model:    "claude-sonnet-4-5-20250929",
+		Messages: []Message{{Role: "user", Content: "hi"}},
+	}, nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.Content != "first second" {
+		t.Errorf("result.Content = %q, want %q", result.Content, "first second")
+	}
+
+	var blocks []map[string]any
+	if err := json.Unmarshal(result.RawAssistantContent, &blocks); err != nil {
+		t.Fatalf("decode RawAssistantContent: %v", err)
+	}
+	if len(blocks) != 3 {
+		t.Fatalf("blocks = %d, want 3", len(blocks))
+	}
+	if blocks[0]["text"] != "first " {
+		t.Errorf("block 0 text = %q, want %q", blocks[0]["text"], "first ")
+	}
+	if blocks[2]["text"] != "second" {
+		t.Errorf("block 2 text = %q, want %q", blocks[2]["text"], "second")
+	}
+}

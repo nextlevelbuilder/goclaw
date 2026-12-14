@@ -23,6 +23,8 @@ export interface ChannelContact {
   thread_id?: string;
   thread_type?: string;
   merged_id?: string;
+  /** user_id of the tenant user this contact is merged into (from /v1/contacts/resolve). */
+  tenant_user_id?: string;
   first_seen_at: string;
   last_seen_at: string;
 }

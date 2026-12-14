@@ -125,9 +125,9 @@ func (ds *DraftStream) Update(ctx context.Context, text string) {
 		return
 	}
 
-	// Truncate to Telegram max
+	// Truncate to Telegram max (without splitting a multi-byte UTF-8 rune)
 	if len(text) > streamMaxChars {
-		text = text[:streamMaxChars]
+		text = text[:floorUTF8Boundary(text, streamMaxChars)]
 	}
 
 	// Dedup: skip if text unchanged

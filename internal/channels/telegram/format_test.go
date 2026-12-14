@@ -1,8 +1,11 @@
 package telegram
 
 import (
+	"context"
 	"strings"
 	"testing"
+	"time"
+	"unicode/utf8"
 )
 
 func TestDisplayWidth(t *testing.T) {
@@ -219,5 +222,85 @@ func TestMarkdownToTelegramHTML_URLsWithUnderscores(t *testing.T) {
 				t.Errorf("unexpected %q in output, got: %s", tt.deny, got)
 			}
 		})
+	}
+}
+
+func TestChunkHTML_UTF8Boundaries(t *testing.T) {
+	tests := []struct {
+		name   string
+		input  string
+		maxLen int
+	}{
+		{
+			name:   "Chinese without spaces",
+			input:  strings.Repeat("中文测试", 5), // 60 bytes, 3 bytes/rune
+			maxLen: 10,                         // not a multiple of 3
+		},
+		{
+			name:   "Japanese without spaces",
+			input:  strings.Repeat("日本語テスト", 4), // 72 bytes
+			maxLen: 10,
+		},
+		{
+			name:   "Thai without spaces",
+			input:  strings.Repeat("ภาษาไทย", 4), // 84 bytes
+			maxLen: 10,
+		},
+		{
+			name:   "4-byte emoji without spaces",
+			input:  strings.Repeat("🚀", 6), // 24 bytes
+			maxLen: 10,
+		},
+		{
+			name:   "unclosed tag fallback with multibyte UTF-8",
+			input:  `<a href="中文测试中文测试">`, // '<' at 0 forces cutAt <= 0 fallback
+			maxLen: 10,
+		},
+		{
+			name:   "maxLen smaller than single rune",
+			input:  "你好",
+			maxLen: 2,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			chunks := chunkHTML(tt.input, tt.maxLen)
+			if len(chunks) == 0 {
+				t.Fatalf("expected non-empty chunks")
+			}
+			for i, c := range chunks {
+				if !utf8.ValidString(c) {
+					t.Errorf("chunk[%d] is not valid UTF-8: %q", i, c)
+				}
+				if tt.maxLen >= utf8.UTFMax && len(c) > tt.maxLen {
+					t.Errorf("chunk[%d] len %d exceeds maxLen %d", i, len(c), tt.maxLen)
+				}
+			}
+			if got := strings.Join(chunks, ""); got != tt.input {
+				t.Errorf("rejoined chunks mismatch:\ngot:  %q\nwant: %q", got, tt.input)
+			}
+		})
+	}
+}
+
+func TestDraftStreamUpdate_UTF8Truncation(t *testing.T) {
+	ds := &DraftStream{
+		throttle: time.Hour,
+		lastEdit: time.Now(), // throttled so Update stores pending without calling bot
+	}
+
+	// 1400 * 3 = 4200 bytes > streamMaxChars (4096); 4096 % 3 == 1 splits a rune
+	input := strings.Repeat("你", 1400)
+	ds.Update(context.Background(), input)
+
+	if !utf8.ValidString(ds.pending) {
+		t.Fatalf("ds.pending is not valid UTF-8 after truncation (len=%d)", len(ds.pending))
+	}
+	if len(ds.pending) > streamMaxChars {
+		t.Fatalf("ds.pending len %d exceeds streamMaxChars %d", len(ds.pending), streamMaxChars)
+	}
+	if len(ds.pending) != 4095 {
+		t.Fatalf("ds.pending len = %d, want 4095", len(ds.pending))
 	}
 }

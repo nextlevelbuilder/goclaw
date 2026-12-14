@@ -22,7 +22,7 @@ import (
 // Applied to cmd_preview before storage; raw command is never persisted.
 var sensitivePatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)(api[_-]?key|password|secret|token|auth)[=:]\S+`),
-	regexp.MustCompile(`-H\s+"Authorization:[^"]*"`),
+	regexp.MustCompile(`(-H\s*|--header(=|\s+))("(?i:Authorization:)[^"]*"|'(?i:Authorization:)[^']*')`),
 	regexp.MustCompile(`Bearer\s+[A-Za-z0-9\-_\.]+`),
 	regexp.MustCompile(`eyJ[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+`), // JWT
 }

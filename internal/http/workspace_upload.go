@@ -33,6 +33,10 @@ func NewWorkspaceUploadHandler(teamStore store.TeamStore, dataDir string, msgBus
 	return &WorkspaceUploadHandler{teamStore: teamStore, dataDir: dataDir, msgBus: msgBus}
 }
 
+func isValidWorkspaceChatID(chatID string) bool {
+	return chatID != "" && chatID != "." && chatID != ".." && !strings.ContainsAny(chatID, `/\`)
+}
+
 // RegisterRoutes registers workspace file management endpoints.
 func (h *WorkspaceUploadHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/teams/{teamId}/workspace/upload", requireAuth("", h.handleUpload))
@@ -79,6 +83,10 @@ func (h *WorkspaceUploadHandler) handleUpload(w http.ResponseWriter, r *http.Req
 	}
 	if shared {
 		chatID = "" // shared mode ignores chat_id
+	}
+	if chatID != "" && !isValidWorkspaceChatID(chatID) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T(locale, i18n.MsgInvalidPath)})
+		return
 	}
 
 	// Enforce file size limit at HTTP level.
@@ -239,6 +247,10 @@ func (h *WorkspaceUploadHandler) handleMove(w http.ResponseWriter, r *http.Reque
 	}
 	if shared {
 		chatID = ""
+	}
+	if chatID != "" && !isValidWorkspaceChatID(chatID) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T(locale, i18n.MsgInvalidPath)})
+		return
 	}
 
 	tenantID := store.TenantIDFromContext(ctx)

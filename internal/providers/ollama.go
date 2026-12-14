@@ -2,6 +2,8 @@ package providers
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -21,6 +23,8 @@ type OllamaProvider struct {
 	defaultModel string
 	apiKey       string
 	numCtx       *int
+	parsedURL    *url.URL
+	httpClient   *http.Client
 	client       *ollamaapi.Client
 	retryConfig  RetryConfig
 
@@ -34,6 +38,10 @@ type OllamaProvider struct {
 	// should ask Ollama to emit visible reasoning/thinking tokens.
 	// nil = default off (see buildRequest).
 	thinkingEnabled *bool
+
+	// honorThinkingLevel stops a request that asks for a thinking level from
+	// being sent with think=false. Set for OpenAI-compat providers only.
+	honorThinkingLevel bool
 }
 
 // NewOllamaProvider creates an OllamaProvider.
@@ -64,10 +72,46 @@ func NewOllamaProvider(name, apiBase, defaultModel string, numCtx *int, httpClie
 		apiBase:      base,
 		defaultModel: defaultModel,
 		numCtx:       numCtx,
+		parsedURL:    parsedURL,
+		httpClient:   httpClient,
 		client:       ollamaapi.NewClient(parsedURL, httpClient),
 		retryConfig:  DefaultRetryConfig(),
 		ctxCache:     make(map[string]int),
 	}
+}
+
+// bearerAuthTransport wraps an http.RoundTripper to inject an Authorization: Bearer header.
+type bearerAuthTransport struct {
+	base   http.RoundTripper
+	apiKey string
+}
+
+func (t *bearerAuthTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	clone := req.Clone(req.Context())
+	clone.Header.Set("Authorization", "Bearer "+t.apiKey)
+	base := t.base
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	return base.RoundTrip(clone)
+}
+
+// WithAPIKey configures a Bearer token sent as the Authorization header on all
+// Ollama requests (/api/chat and /api/show). An empty key leaves requests
+// unauthenticated.
+func (p *OllamaProvider) WithAPIKey(apiKey string) *OllamaProvider {
+	p.apiKey = apiKey
+	client := p.httpClient
+	if apiKey != "" {
+		c := *p.httpClient
+		c.Transport = &bearerAuthTransport{
+			base:   p.httpClient.Transport,
+			apiKey: apiKey,
+		}
+		client = &c
+	}
+	p.client = ollamaapi.NewClient(p.parsedURL, client)
+	return p
 }
 
 // resolveNumCtx returns the context window to request for a given model.
@@ -169,26 +213,34 @@ func (p *OllamaProvider) Chat(ctx context.Context, req ChatRequest) (*ChatRespon
 // ChatStream sends a streaming chat request to Ollama, calling onChunk for each
 // content delta, and returns the accumulated final response.
 func (p *OllamaProvider) ChatStream(ctx context.Context, req ChatRequest, onChunk func(StreamChunk)) (*ChatResponse, error) {
-	result := &ChatResponse{FinishReason: "stop"}
+	// Set when the stream fails after output already reached the caller.
+	var partialErr error
 
 	fn := func() (*ChatResponse, error) {
 		acc := &ChatResponse{FinishReason: "stop"}
+		emitted := false
 
 		streamFn := func(resp ollamaapi.ChatResponse) error {
 			delta := resp.Message.Content
 			if delta != "" {
 				acc.Content += delta
+				emitted = true
 				onChunk(StreamChunk{Content: delta})
 			}
 
 			thinking := resp.Message.Thinking
 			if thinking != "" {
 				acc.Thinking += thinking
+				emitted = true
 				onChunk(StreamChunk{Thinking: thinking})
 			}
 
-			if resp.Done {
-				// Tool calls come in the final response message.
+			// Ollama emits tool calls in an intermediate (done=false) chunk and
+			// then a final done=true chunk with an empty message, so collect
+			// them from every chunk, not only the last one. If the final chunk
+			// repeats calls already seen, keep the earlier ones to avoid
+			// executing a tool twice.
+			if !resp.Done || len(acc.ToolCalls) == 0 {
 				for _, tc := range resp.Message.ToolCalls {
 					call := ToolCall{
 						ID:        tc.ID,
@@ -197,6 +249,9 @@ func (p *OllamaProvider) ChatStream(ctx context.Context, req ChatRequest, onChun
 					}
 					acc.ToolCalls = append(acc.ToolCalls, call)
 				}
+			}
+
+			if resp.Done {
 				acc.FinishReason = mapDoneReason(resp.DoneReason)
 				if len(acc.ToolCalls) > 0 && acc.FinishReason != "length" {
 					acc.FinishReason = "tool_calls"
@@ -212,13 +267,22 @@ func (p *OllamaProvider) ChatStream(ctx context.Context, req ChatRequest, onChun
 		}
 
 		if err := p.client.Chat(ctx, p.buildRequest(ctx, req, true), streamFn); err != nil {
-			return nil, fmt.Errorf("%s: chat stream: %w", p.name, err)
+			err = fmt.Errorf("%s: chat stream: %w", p.name, err)
+			// Replaying would duplicate the chunks already delivered, so
+			// hide the error from RetryDo and surface it below.
+			if emitted {
+				partialErr = err
+				return nil, nil
+			}
+			return nil, err
 		}
 		return acc, nil
 	}
 
-	var chatErr error
-	result, chatErr = RetryDo(ctx, p.retryConfig, fn)
+	result, chatErr := RetryDo(ctx, p.retryConfig, fn)
+	if partialErr != nil {
+		return nil, partialErr
+	}
 	return result, chatErr
 }
 
@@ -235,6 +299,18 @@ func (p *OllamaProvider) buildRequest(ctx context.Context, req ChatRequest, stre
 			Role:       m.Role,
 			Content:    m.Content,
 			ToolCallID: m.ToolCallID,
+		}
+		// Native /api/chat takes raw image bytes; URL-only images are not supported.
+		for _, img := range m.Images {
+			if img.Data == "" {
+				continue
+			}
+			data, err := base64.StdEncoding.DecodeString(img.Data)
+			if err != nil {
+				slog.Warn("ollama: skipping image with invalid base64 data", "mime_type", img.MimeType, "error", err)
+				continue
+			}
+			msg.Images = append(msg.Images, ollamaapi.ImageData(data))
 		}
 		// Map outgoing tool calls on assistant messages.
 		for _, tc := range m.ToolCalls {
@@ -268,6 +344,11 @@ func (p *OllamaProvider) buildRequest(ctx context.Context, req ChatRequest, stre
 		thinkingEnabled = *p.thinkingEnabled
 	}
 	ollamaReq.Think = &ollamaapi.ThinkValue{Value: thinkingEnabled}
+	if p.thinkingEnabled == nil && p.honorThinkingLevel {
+		if level, _ := req.Options[OptThinkingLevel].(string); level != "" && level != "off" {
+			ollamaReq.Think = nil // leave the model's own default in place
+		}
+	}
 
 	// Inject tools.
 	for _, td := range req.Tools {
@@ -278,18 +359,11 @@ func (p *OllamaProvider) buildRequest(ctx context.Context, req ChatRequest, stre
 		if params, ok := td.Function.Parameters["properties"].(map[string]any); ok {
 			for propName, propVal := range params {
 				if propMap, ok2 := propVal.(map[string]any); ok2 {
-					prop := ollamaapi.ToolProperty{}
-					if desc, ok3 := propMap["description"].(string); ok3 {
-						prop.Description = desc
-					}
-					if typ, ok3 := propMap["type"].(string); ok3 {
-						prop.Type = ollamaapi.PropertyType{typ}
-					}
-					props.Set(propName, prop)
+					props.Set(propName, ollamaToolProperty(propMap))
 				}
 			}
 		}
-		required, _ := td.Function.Parameters["required"].([]string)
+		required := toStringSlice(td.Function.Parameters["required"])
 		tool := ollamaapi.Tool{
 			Type: "function",
 			Function: ollamaapi.ToolFunction{
@@ -367,4 +441,43 @@ func mapDoneReason(reason string) string {
 	default:
 		return "stop"
 	}
+}
+
+// ollamaToolProperty converts a JSON-schema property into an Ollama ToolProperty,
+// keeping enum, items, nested properties and required (not just type/description).
+// It round-trips through JSON so it follows the same schema as the OpenAI path.
+func ollamaToolProperty(propMap map[string]any) ollamaapi.ToolProperty {
+	var prop ollamaapi.ToolProperty
+	if raw, err := json.Marshal(propMap); err == nil {
+		if err := json.Unmarshal(raw, &prop); err == nil {
+			return prop
+		}
+	}
+	// Fallback: keep the minimal fields if the schema doesn't fit the Ollama types.
+	prop = ollamaapi.ToolProperty{}
+	if desc, ok := propMap["description"].(string); ok {
+		prop.Description = desc
+	}
+	if typ, ok := propMap["type"].(string); ok {
+		prop.Type = ollamaapi.PropertyType{typ}
+	}
+	return prop
+}
+
+// toStringSlice accepts both []string and []any (as produced by JSON-decoded
+// schemas, e.g. from MCP servers) and returns the string elements.
+func toStringSlice(v any) []string {
+	switch r := v.(type) {
+	case []string:
+		return r
+	case []any:
+		out := make([]string, 0, len(r))
+		for _, e := range r {
+			if s, ok := e.(string); ok {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	return nil
 }

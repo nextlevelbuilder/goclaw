@@ -121,7 +121,9 @@ func seedConfigForContext(ctx context.Context, sc store.SystemConfigStore, cfg *
 	setBool("tools.scrub_credentials", cfg.Tools.ScrubCredentials)
 	set("tools.browser.enabled", fmt.Sprintf("%t", cfg.Tools.Browser.Enabled))
 	set("tools.browser.headless", fmt.Sprintf("%t", cfg.Tools.Browser.Headless))
-	set("tools.browser.remote_url", cfg.Tools.Browser.RemoteURL)
+	if address := cfg.Tools.Browser.RemoteURL; !config.BrowserRemoteURLIsPrivate(address) {
+		set(config.BrowserRemoteURLSystemConfigKey, address)
+	}
 	setInt("tools.browser.action_timeout_ms", cfg.Tools.Browser.ActionTimeoutMs)
 	setIntAllowZero("tools.browser.idle_timeout_ms", cfg.Tools.Browser.IdleTimeoutMs)
 	setInt("tools.browser.max_pages", cfg.Tools.Browser.MaxPages)

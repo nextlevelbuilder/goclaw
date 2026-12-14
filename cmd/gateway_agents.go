@@ -3,8 +3,11 @@ package cmd
 import (
 	"context"
 	"log/slog"
+	"strings"
 
+	"github.com/nextlevelbuilder/goclaw/internal/audio"
 	"github.com/nextlevelbuilder/goclaw/internal/audio/elevenlabs"
+	dashscopeaudio "github.com/nextlevelbuilder/goclaw/internal/audio/dashscope"
 	geminiaudio "github.com/nextlevelbuilder/goclaw/internal/audio/gemini"
 	minimaxaudio "github.com/nextlevelbuilder/goclaw/internal/audio/minimax"
 	"github.com/nextlevelbuilder/goclaw/internal/audio/openaicompat"
@@ -124,6 +127,17 @@ func buildEmbeddingProvider(
 
 	// Resolve API base: embedding settings → provider api_base → registry
 	apiBase := dbp.APIBase
+	localOllama := dbp.ProviderType == store.ProviderOllama
+	if localOllama {
+		// Embeddings use Ollama's OpenAI-compatible API, which lives under /v1.
+		apiBase = strings.TrimRight(apiBase, "/")
+		if apiBase == "" {
+			apiBase = "http://localhost:11434"
+		}
+		if !strings.HasSuffix(apiBase, "/v1") {
+			apiBase += "/v1"
+		}
+	}
 	if es != nil && es.APIBase != "" {
 		apiBase = es.APIBase
 	}
@@ -154,8 +168,8 @@ func buildEmbeddingProvider(
 		}
 	}
 
-	// Fallback: build directly from DB record
-	if dbp.APIKey != "" {
+	// Fallback: build directly from DB record. Local Ollama requires no API key.
+	if dbp.APIKey != "" || localOllama {
 		ep := memory.NewOpenAIEmbeddingProvider(dbp.Name, dbp.APIKey, apiBase, model)
 		ep.WithDimensions(dims)
 		return ep
@@ -304,6 +318,19 @@ func inheritParentPathPolicy(
 	}
 }
 
+// buildAudioManager builds the full audio manager from cfg: TTS providers,
+// the Music/SFX extras, the STT chain and the legacy per-channel STT bridge.
+// Always returns a non-nil manager.
+func buildAudioManager(cfg *config.Config) *tts.Manager {
+	mgr := setupTTS(cfg)
+	if mgr == nil {
+		mgr = tts.NewManager(tts.ManagerConfig{})
+	}
+	setupAudioExtras(cfg, mgr)      // registers Music + SFX providers and the STT chain.
+	audio.BridgeLegacySTT(mgr, cfg) // bridges per-channel STTProxyURL to channel-scoped providers.
+	return mgr
+}
+
 // setupTTS creates the TTS manager from config and registers providers.
 // Edge TTS is always registered (free, no API key required).
 // Always returns a non-nil manager with at least one provider.
@@ -383,6 +410,17 @@ func setupTTS(cfg *config.Config) *tts.Manager {
 			APIBase:   ttsCfg.Gemini.APIBase,
 			Voice:     ttsCfg.Gemini.Voice,
 			Model:     ttsCfg.Gemini.Model,
+			TimeoutMs: ttsCfg.TimeoutMs,
+		}))
+	}
+
+	if key := ttsCfg.DashScope.APIKey; key != "" {
+		mgr.RegisterProvider(dashscopeaudio.NewProvider(dashscopeaudio.Config{
+			APIKey:    key,
+			APIBase:   ttsCfg.DashScope.APIBase,
+			Model:     ttsCfg.DashScope.Model,
+			Voice:     ttsCfg.DashScope.Voice,
+			Format:    ttsCfg.DashScope.Format,
 			TimeoutMs: ttsCfg.TimeoutMs,
 		}))
 	}

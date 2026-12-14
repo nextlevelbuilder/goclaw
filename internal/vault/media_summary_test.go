@@ -3,6 +3,7 @@ package vault
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestSynthesizeMediaSummary(t *testing.T) {
@@ -93,5 +94,37 @@ func TestSynthesizeMediaSummary_EmptyMimeFallsBackToExt(t *testing.T) {
 	got = SynthesizeMediaSummary("docs/manual.pdf", "")
 	if !strings.Contains(got, "Document") {
 		t.Errorf("expected Document label for .pdf with empty mime, got %q", got)
+	}
+}
+
+func TestSynthesizeMediaSummary_MultiByteTruncation(t *testing.T) {
+	// Long Chinese and Vietnamese filenames whose synthesized summary exceeds
+	// mediaSummaryMaxLen (200 bytes) with the cutoff landing mid-rune.
+	cases := []struct {
+		name string
+		path string
+		mime string
+	}{
+		{
+			name: "chinese filename",
+			path: "资料/" + strings.Repeat("项目报告文档", 20) + ".pdf",
+			mime: "application/pdf",
+		},
+		{
+			name: "vietnamese filename",
+			path: "tài-liệu/" + strings.Repeat("báo-cáo-tổng-hợp-", 10) + ".pdf",
+			mime: "application/pdf",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := SynthesizeMediaSummary(c.path, c.mime)
+			if len(got) > mediaSummaryMaxLen {
+				t.Errorf("summary too long: %d > %d", len(got), mediaSummaryMaxLen)
+			}
+			if !utf8.ValidString(got) {
+				t.Errorf("summary contains invalid UTF-8 after truncation: %q", got)
+			}
+		})
 	}
 }

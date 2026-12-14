@@ -483,6 +483,28 @@ func TestAttemptsIncrementPostSend(t *testing.T) {
 	}
 }
 
+// TestOversizedPayloadNotStoredOnDone verifies a delivered payload over the
+// storage limit is left out rather than cut into invalid JSON, which the
+// jsonb response column rejects.
+func TestOversizedPayloadNotStoredOnDone(t *testing.T) {
+	call := &store.WebhookCallData{ID: uuid.New()}
+	callStore := newStubCallStore(call)
+	w := &WebhookWorker{calls: callStore}
+	sent, _ := json.Marshal(callbackPayload{Output: strings.Repeat("x", callbackResponseStorageLimit)})
+
+	w.classifyAndUpdate(context.Background(), call, uuid.New(), &http.Response{StatusCode: http.StatusOK}, nil, sent, 1, "test-lease", time.Now())
+
+	if callStore.lastUpdate == nil {
+		t.Fatal("UpdateStatusCAS never called")
+	}
+	if gotStatus, _ := callStore.lastUpdate["status"].(string); gotStatus != "done" {
+		t.Errorf("status after 200: got %q, want done", gotStatus)
+	}
+	if resp, ok := callStore.lastUpdate["response"].([]byte); ok && !json.Valid(resp) {
+		t.Errorf("stored response is %d bytes of invalid JSON", len(resp))
+	}
+}
+
 // TestSSRFBlockedCallback verifies a private-IP callback_url leads to status=failed.
 func TestSSRFBlockedCallback(t *testing.T) {
 	// Do NOT enable loopback bypass — private IPs must be blocked.
@@ -631,6 +653,43 @@ func TestFiveConsecutive5xxLeadsToDead(t *testing.T) {
 	gotAttempts, _ := callStore.lastUpdate["attempts"].(int)
 	if gotAttempts != MaxAttempts {
 		t.Errorf("5th 500: attempts=%d, want %d", gotAttempts, MaxAttempts)
+	}
+}
+
+// TestFifth429LeadsToDead verifies the MaxAttempts cap also applies to 429 responses.
+func TestFifth429LeadsToDead(t *testing.T) {
+	security.SetAllowLoopbackForTest(true)
+	defer security.SetAllowLoopbackForTest(false)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Retry-After", "60")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer srv.Close()
+
+	agentID := uuid.New()
+	call := newTestCall(srv.URL, &agentID)
+	prevResp, _ := json.Marshal(callbackPayload{Output: "output"})
+	call.Response = prevResp
+	call.Attempts = MaxAttempts - 1
+
+	wh, _ := newTestWebhook(call.WebhookID, testEncKey)
+	callStore := newStubCallStore(call)
+	whStore := &stubWebhookStore{wh: wh}
+	w := newTestWorker(callStore, whStore)
+
+	w.execute(context.Background(), call, call.TenantID, "test-lease")
+
+	if callStore.lastUpdate == nil {
+		t.Fatal("UpdateStatusCAS never called")
+	}
+	gotStatus, _ := callStore.lastUpdate["status"].(string)
+	if gotStatus != "dead" {
+		t.Errorf("5th 429: status=%q, want dead", gotStatus)
+	}
+	gotAttempts, _ := callStore.lastUpdate["attempts"].(int)
+	if gotAttempts != MaxAttempts {
+		t.Errorf("5th 429: attempts=%d, want %d", gotAttempts, MaxAttempts)
 	}
 }
 

@@ -2,10 +2,15 @@ package discord
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/bwmarrin/discordgo"
 
@@ -63,6 +68,86 @@ func TestSendStopsTypingAfterPlaceholderEditSucceeds(t *testing.T) {
 	}
 	if _, ok := ch.typingCtrls.Load("channel-1"); ok {
 		t.Fatal("expected typing controller to be removed after successful delivery")
+	}
+}
+
+// A byte-offset cut inside a multibyte rune reaches Discord as U+FFFD, because
+// json.Marshal replaces invalid UTF-8, so the assertions compare the received text.
+func TestSendSplitsPlaceholderReplyOnRuneBoundary(t *testing.T) {
+	var got []string
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Content string `json:"content"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decode request: %v", err)
+		}
+		got = append(got, body.Content)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"placeholder-1","channel_id":"channel-1"}`))
+	}))
+	defer server.Close()
+
+	ch := newTestChannel(t, server)
+	ch.placeholders.Store("inbound-1", "placeholder-1")
+
+	content := "a" + strings.Repeat("ệ", 1000) // 3001 bytes, byte 2000 is mid-rune
+	err := ch.Send(context.Background(), bus.OutboundMessage{
+		Channel:  "discord",
+		ChatID:   "channel-1",
+		Content:  content,
+		Metadata: map[string]string{"placeholder_key": "inbound-1"},
+	})
+	if err != nil {
+		t.Fatalf("Send() error = %v", err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("got %d messages, want 2", len(got))
+	}
+	for i, m := range got {
+		if !utf8.ValidString(m) || strings.ContainsRune(m, utf8.RuneError) || len(m) > 2000 {
+			t.Errorf("message %d is corrupted or too long (%d bytes)", i, len(m))
+		}
+	}
+	if strings.Join(got, "") != content {
+		t.Error("delivered text differs from the reply")
+	}
+}
+
+func TestSendTruncatesMediaCaptionOnRuneBoundary(t *testing.T) {
+	var got string
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Content string `json:"content"`
+		}
+		if err := json.Unmarshal([]byte(r.FormValue("payload_json")), &body); err != nil {
+			t.Errorf("decode payload_json: %v", err)
+		}
+		got = body.Content
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"message-1","channel_id":"channel-1"}`))
+	}))
+	defer server.Close()
+
+	file := filepath.Join(t.TempDir(), "note.txt")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	ch := newTestChannel(t, server)
+	err := ch.Send(context.Background(), bus.OutboundMessage{
+		Channel: "discord",
+		ChatID:  "channel-1",
+		Content: "a" + strings.Repeat("ệ", 1000),
+		Media:   []bus.MediaAttachment{{URL: file}},
+	})
+	if err != nil {
+		t.Fatalf("Send() error = %v", err)
+	}
+	if want := "a" + strings.Repeat("ệ", 666); got != want {
+		t.Errorf("caption = %d bytes, want %d bytes cut on a rune boundary", len(got), len(want))
 	}
 }
 

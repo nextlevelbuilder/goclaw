@@ -264,8 +264,9 @@ func (h *ProvidersHandler) registerInMemory(p *store.LLMProviderData) providerRu
 			host = "http://localhost:11434"
 		}
 		dockerHost := config.DockerLocalhost(host)
-		numCtx := h.resolveOllamaNumCtx(p, dockerHost, "")
+		numCtx := h.resolveOllamaNumCtx(p, dockerHost, p.APIKey)
 		prov := providers.NewOllamaProvider(p.Name, dockerHost, "llama3.3", numCtx, nil).
+			WithAPIKey(p.APIKey).
 			WithThinkingEnabled(store.ParseThinkingEnabled(p.Settings))
 		h.providerReg.RegisterForTenant(p.TenantID, prov)
 		return providerRuntimeRegistered
@@ -369,6 +370,7 @@ func (h *ProvidersHandler) registerInMemory(p *store.LLMProviderData) providerRu
 		}
 		numCtx := h.resolveOllamaNumCtx(p, base, p.APIKey)
 		prov := providers.NewOllamaProvider(p.Name, base, "llama3.3", numCtx, nil).
+			WithAPIKey(p.APIKey).
 			WithThinkingEnabled(store.ParseThinkingEnabled(p.Settings))
 		h.providerReg.RegisterForTenant(p.TenantID, prov)
 	default:

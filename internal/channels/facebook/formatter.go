@@ -3,6 +3,7 @@ package facebook
 import (
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 const (
@@ -63,8 +64,8 @@ func splitMessage(text string, maxChars int) []string {
 		chunk := string(runes[:maxChars])
 
 		// Try paragraph boundary.
-		if idx := strings.LastIndex(chunk, "\n\n"); idx > maxChars/2 {
-			parts = append(parts, strings.TrimSpace(chunk[:idx]))
+		if idx := lastRuneIndex(chunk, "\n\n"); idx > maxChars/2 {
+			parts = append(parts, strings.TrimSpace(string(runes[:idx])))
 			runes = []rune(strings.TrimSpace(string(runes[idx+2:])))
 			continue
 		}
@@ -72,8 +73,8 @@ func splitMessage(text string, maxChars int) []string {
 		// Try sentence boundary.
 		split := false
 		for _, sep := range []string{". ", "! ", "? ", "\n"} {
-			if idx := strings.LastIndex(chunk, sep); idx > maxChars/2 {
-				parts = append(parts, strings.TrimSpace(chunk[:idx+1]))
+			if idx := lastRuneIndex(chunk, sep); idx > maxChars/2 {
+				parts = append(parts, strings.TrimSpace(string(runes[:idx+1])))
 				runes = []rune(strings.TrimSpace(string(runes[idx+len(sep):])))
 				split = true
 				break
@@ -92,6 +93,15 @@ func splitMessage(text string, maxChars int) []string {
 		parts = append(parts, remaining)
 	}
 	return parts
+}
+
+// lastRuneIndex is strings.LastIndex with the position counted in runes.
+func lastRuneIndex(s, sep string) int {
+	i := strings.LastIndex(s, sep)
+	if i < 0 {
+		return -1
+	}
+	return utf8.RuneCountInString(s[:i])
 }
 
 // truncateRunes truncates s to at most n Unicode code points.

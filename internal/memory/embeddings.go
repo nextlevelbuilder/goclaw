@@ -181,6 +181,42 @@ func (p *OpenAIEmbeddingProvider) WithDimensions(d int) *OpenAIEmbeddingProvider
 func (p *OpenAIEmbeddingProvider) Name() string  { return p.name }
 func (p *OpenAIEmbeddingProvider) Model() string { return p.model }
 
+// embeddingAPIRow is one item from an OpenAI-compatible embeddings response.
+// indexSet is true when the object contains an "index" key, including null.
+// A missing key is not the same as null: proto3 JSON omits a field at its
+// default, so index 0 can be absent while every other index is present.
+type embeddingAPIRow struct {
+	Embedding []float32
+	Index     *int
+	indexSet  bool
+}
+
+func (r *embeddingAPIRow) UnmarshalJSON(data []byte) error {
+	var raw struct {
+		Embedding []float32       `json:"embedding"`
+		Index     json.RawMessage `json:"index"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	r.Embedding = raw.Embedding
+	r.Index = nil
+	r.indexSet = false
+	if len(raw.Index) == 0 {
+		return nil
+	}
+	r.indexSet = true
+	if string(bytes.TrimSpace(raw.Index)) == "null" {
+		return nil
+	}
+	var idx int
+	if err := json.Unmarshal(raw.Index, &idx); err != nil {
+		return fmt.Errorf("embedding index: %w", err)
+	}
+	r.Index = &idx
+	return nil
+}
+
 func (p *OpenAIEmbeddingProvider) Embed(ctx context.Context, texts []string) ([][]float32, error) {
 	reqBody := map[string]any{
 		"input": texts,
@@ -215,10 +251,7 @@ func (p *OpenAIEmbeddingProvider) Embed(ctx context.Context, texts []string) ([]
 	}
 
 	var result struct {
-		Data []struct {
-			Embedding []float32 `json:"embedding"`
-			Index     *int      `json:"index"`
-		} `json:"data"`
+		Data []embeddingAPIRow `json:"data"`
 	}
 
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
@@ -227,6 +260,23 @@ func (p *OpenAIEmbeddingProvider) Embed(ctx context.Context, texts []string) ([]
 
 	if len(result.Data) != len(texts) {
 		return nil, fmt.Errorf("embedding response count: got %d vectors for %d inputs", len(result.Data), len(texts))
+	}
+
+	// Fill a single omitted index as 0. Do not guess another gap: the check
+	// below still requires the indices to cover every input once. Several
+	// omitted keys, and an explicit null, are left alone. A response with no
+	// index keys keeps response order.
+	omittedAt := -1
+	omittedCount := 0
+	for i := range result.Data {
+		if !result.Data[i].indexSet {
+			omittedCount++
+			omittedAt = i
+		}
+	}
+	if omittedCount == 1 {
+		zero := 0
+		result.Data[omittedAt].Index = &zero
 	}
 
 	embeddings := make([][]float32, len(result.Data))

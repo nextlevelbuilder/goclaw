@@ -155,19 +155,26 @@ func DownloadAndApply(info *UpdateInfo, appPath string) error {
 		return fmt.Errorf("download: %s", resp.Status)
 	}
 
-	tmpDir, err := os.MkdirTemp("", "goclaw-update-*")
+	return applyUpdate(runtime.GOOS, resp.Body, appPath)
+}
+
+// applyUpdate stages the downloaded asset and installs it over appPath.
+func applyUpdate(goos string, r io.Reader, appPath string) error {
+	// Stage next to appPath, not in the OS temp dir: os.Rename cannot move
+	// files across volumes (e.g. app on D:, %TEMP% on C:).
+	tmpDir, err := os.MkdirTemp(filepath.Dir(appPath), ".goclaw-update-*")
 	if err != nil {
 		return fmt.Errorf("create temp dir: %w", err)
 	}
 	defer os.RemoveAll(tmpDir)
 
-	switch runtime.GOOS {
+	switch goos {
 	case "darwin":
-		return applyMacOS(resp.Body, tmpDir, appPath)
+		return applyMacOS(r, tmpDir, appPath)
 	case "windows":
-		return applyWindows(resp.Body, tmpDir, appPath)
+		return applyWindows(r, tmpDir, appPath)
 	default:
-		return fmt.Errorf("unsupported OS: %s", runtime.GOOS)
+		return fmt.Errorf("unsupported OS: %s", goos)
 	}
 }
 

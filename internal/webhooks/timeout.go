@@ -16,9 +16,10 @@ func ResolveTimeoutSec(sec int) time.Duration {
 	if sec <= 0 {
 		return DefaultAgentTimeout
 	}
-	d := time.Duration(sec) * time.Second
-	if d > MaxAgentTimeout {
+	// Compare in seconds first: multiplying a huge config value by time.Second
+	// overflows int64 and can wrap to a negative duration that slips past the cap.
+	if int64(sec) > int64(MaxAgentTimeout/time.Second) {
 		return MaxAgentTimeout
 	}
-	return d
+	return time.Duration(sec) * time.Second
 }

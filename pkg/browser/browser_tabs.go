@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/proto"
 )
 
@@ -184,7 +183,10 @@ func (m *Manager) OpenTab(ctx context.Context, url string) (*TabInfo, error) {
 // context (required per-conn on lightpanda), creates a target, and attaches
 // the resulting rod.Page. Must be called with mu held.
 func (m *Manager) openTabLightpandaLocked(ctx context.Context, tenantID, targetURL string) (*TabInfo, error) {
-	conn := rod.New().Context(ctx).ControlURL(m.cdpURL)
+	conn, err := newRemoteBrowser(ctx, m.cdpURL)
+	if err != nil {
+		return nil, fmt.Errorf("lightpanda: prepare connection: %w", err)
+	}
 	if err := conn.Connect(); err != nil {
 		return nil, fmt.Errorf("lightpanda: connect: %w", err)
 	}

@@ -268,33 +268,6 @@ func TestTryHandleCommandKnownCommands(t *testing.T) {
 	}
 }
 
-// --- lastIndexByte ---
-
-func TestLastIndexByte(t *testing.T) {
-	tests := []struct {
-		name string
-		s    string
-		c    byte
-		want int
-	}{
-		{"found at end", "hello\nworld", '\n', 5},
-		{"found at start", "\nhello", '\n', 0},
-		{"not found", "hello", '\n', -1},
-		{"empty string", "", '\n', -1},
-		{"multiple — last one", "a\nb\nc", '\n', 3},
-		{"single char match", "\n", '\n', 0},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := lastIndexByte(tt.s, tt.c)
-			if got != tt.want {
-				t.Errorf("lastIndexByte(%q, %q) = %d, want %d", tt.s, tt.c, got, tt.want)
-			}
-		})
-	}
-}
-
 // --- classifyMediaType ---
 
 func TestClassifyMediaType(t *testing.T) {

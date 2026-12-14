@@ -14,6 +14,9 @@ import (
 
 const prefix = "aes-gcm:"
 
+// ErrMissingKey is returned by Decrypt when the value is encrypted but no key is set.
+var ErrMissingKey = errors.New("value is encrypted but no encryption key is set")
+
 // Encrypt encrypts plaintext using AES-256-GCM.
 // Returns "aes-gcm:" + base64(nonce + ciphertext + tag).
 // If key is empty, returns plaintext unchanged.
@@ -49,9 +52,16 @@ func Encrypt(plaintext, key string) (string, error) {
 // Decrypt decrypts ciphertext produced by Encrypt.
 // If the value does not have the "aes-gcm:" prefix, it is returned as-is
 // (backward compatibility with plain text values).
-// If key is empty, returns ciphertext unchanged.
+// If key is empty, plain values are returned unchanged and encrypted values
+// return ErrMissingKey, so ciphertext is never mistaken for the secret.
 func Decrypt(ciphertext, key string) (string, error) {
-	if key == "" || ciphertext == "" {
+	if ciphertext == "" {
+		return ciphertext, nil
+	}
+	if key == "" {
+		if IsEncrypted(ciphertext) {
+			return "", ErrMissingKey
+		}
 		return ciphertext, nil
 	}
 

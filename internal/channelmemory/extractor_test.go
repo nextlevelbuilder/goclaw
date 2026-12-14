@@ -211,6 +211,66 @@ func TestParseExtractionResponseStripsCodeFence(t *testing.T) {
 	}
 }
 
+func TestExtractKeepsFactsAfterLeadingThink(t *testing.T) {
+	provider := &fakeExtractionProvider{responses: []providers.ChatResponse{
+		{
+			Content: "<think>The durable fact is a Friday ship. Draft shape: {\"summary\":\"ignore me\"}.</think>\n" +
+				`[{"type":"decisions","summary":"Ship Friday","topics":["release"],"entities":["Friday"],"confidence":0.9}]`,
+			FinishReason: "stop",
+		},
+	}}
+
+	items, err := Extract(context.Background(), provider, "fake-model", nil, extractionTestMessages(5), DefaultAllowedTypes)
+	if err != nil {
+		t.Fatalf("Extract() error = %v", err)
+	}
+	if len(items) != 1 {
+		t.Fatalf("len(items) = %d, want 1", len(items))
+	}
+	if items[0].Type != "decisions" || items[0].Summary != "Ship Friday" {
+		t.Fatalf("item = %+v", items[0])
+	}
+	if items[0].Confidence != 0.9 {
+		t.Fatalf("confidence = %v, want 0.9", items[0].Confidence)
+	}
+	if len(provider.requests) != 1 {
+		t.Fatalf("provider calls = %d, want 1", len(provider.requests))
+	}
+}
+
+func TestParseExtractionResponseIgnoresDraftFenceInsideLeadingThink(t *testing.T) {
+	raw := "<think>\n```json\n[{\"type\":\"projects\",\"summary\":\"draft\"}]\n```\n</think>\n" +
+		`[{"type":"projects","summary":"Gateway dashboard rollout","confidence":0.86}]`
+	items, err := parseExtractionResponse(raw)
+	if err != nil {
+		t.Fatalf("parseExtractionResponse() error = %v", err)
+	}
+	if len(items) != 1 || items[0].Summary != "Gateway dashboard rollout" {
+		t.Fatalf("items = %+v", items)
+	}
+}
+
+func TestParseExtractionResponseStripsThinkInsideJSONFence(t *testing.T) {
+	items, err := parseExtractionResponse("```json\n<think>reasoning</think>\n[]\n```")
+	if err != nil {
+		t.Fatalf("parseExtractionResponse() error = %v", err)
+	}
+	if len(items) != 0 {
+		t.Fatalf("len(items) = %d, want 0", len(items))
+	}
+}
+
+func TestParseExtractionResponseKeepsThinkInsideJSONString(t *testing.T) {
+	raw := `[{"type":"decisions","summary":"keep <think>literal</think>","confidence":1}]`
+	items, err := parseExtractionResponse(raw)
+	if err != nil {
+		t.Fatalf("parseExtractionResponse() error = %v", err)
+	}
+	if len(items) != 1 || items[0].Summary != "keep <think>literal</think>" {
+		t.Fatalf("items = %+v", items)
+	}
+}
+
 func assertContainsInOrder(t *testing.T, text string, parts ...string) {
 	t.Helper()
 	pos := 0

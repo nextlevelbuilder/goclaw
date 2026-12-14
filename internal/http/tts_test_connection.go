@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/nextlevelbuilder/goclaw/internal/audio"
+	"github.com/nextlevelbuilder/goclaw/internal/audio/dashscope"
 	"github.com/nextlevelbuilder/goclaw/internal/audio/edge"
 	"github.com/nextlevelbuilder/goclaw/internal/audio/elevenlabs"
 	"github.com/nextlevelbuilder/goclaw/internal/audio/gemini"
@@ -50,6 +51,7 @@ var supportedTestProviders = map[string]bool{
 	"edge":       true,
 	"minimax":    true,
 	"gemini":     true,
+	"dashscope":  true,
 }
 
 // providersRequiringAPIKey lists providers that need an API key.
@@ -58,6 +60,7 @@ var providersRequiringAPIKey = map[string]bool{
 	"elevenlabs": true,
 	"minimax":    true,
 	"gemini":     true,
+	"dashscope":  true,
 }
 
 const defaultTestConnectionTimeoutMs = 120000 // 120s default; req.TimeoutMs > tenant > default
@@ -233,6 +236,14 @@ func createEphemeralTTSProvider(req testConnectionRequest) (audio.TTSProvider, e
 		}), nil
 	case "gemini":
 		return gemini.NewProvider(gemini.Config{
+			APIKey:    req.APIKey,
+			APIBase:   req.APIBase,
+			Voice:     req.VoiceID,
+			Model:     req.ModelID,
+			TimeoutMs: req.TimeoutMs,
+		}), nil
+	case "dashscope":
+		return dashscope.NewProvider(dashscope.Config{
 			APIKey:    req.APIKey,
 			APIBase:   req.APIBase,
 			Voice:     req.VoiceID,

@@ -223,12 +223,13 @@ When `GOCLAW_*_API_KEY` environment variables are set, the gateway auto-onboards
 > | Image | Description |
 > |-------|-------------|
 > | `latest` | Backend + embedded web UI + Python (**recommended**) |
-> | `latest-base` | Backend API-only, no web UI, no runtimes, no media probes (`read_video` and `read_audio` refuse without `ffprobe`; `read_document` falls back to the 1000-page ceiling without `pdfinfo`) |
-> | `latest-full` | All runtimes + skill dependencies pre-installed |
-> | `latest-otel` | Latest + OpenTelemetry tracing |
+> | `base` | Backend API-only, no web UI, no runtimes, no media probes (`read_video` and `read_audio` refuse without `ffprobe`; `read_document` falls back to the 1000-page ceiling without `pdfinfo`) |
+> | `full` | All runtimes + skill dependencies pre-installed |
 > | `goclaw-web` | Standalone nginx + React SPA (for custom reverse proxy) |
 >
-> For custom builds (Tailscale, Redis): `docker build --build-arg ENABLE_TSNET=true ...`
+> Each release is also tagged `v<version>`, `v<version>-base` and `v<version>-full`.
+>
+> For custom builds (OpenTelemetry, Tailscale, Redis): `docker build --build-arg ENABLE_OTEL=true --build-arg ENABLE_TSNET=true ...`
 > See the [Deployment Guide](https://docs.goclaw.sh/#deploy-docker-compose) for details.
 
 ## Easypanel

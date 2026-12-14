@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 // mediaSummaryMaxLen caps the synthesized summary length so embeddings
@@ -51,7 +52,11 @@ func SynthesizeMediaSummary(relPath, mimeType string) string {
 		out = label + " file " + nameNoExt + " (from " + parent + ")"
 	}
 	if len(out) > mediaSummaryMaxLen {
-		out = out[:mediaSummaryMaxLen]
+		cut := mediaSummaryMaxLen
+		for cut > 0 && !utf8.RuneStart(out[cut]) {
+			cut--
+		}
+		out = out[:cut]
 	}
 	return out
 }

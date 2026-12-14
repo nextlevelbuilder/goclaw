@@ -115,6 +115,14 @@ func collectTableRows(table *html.Node, mode convertMode) [][]string {
 	return rows
 }
 
+// escapeMarkdownTableCell keeps a cell on one table row: a "|" would start a new
+// column and a line break would end the row, so escape the first and use <br> for the second.
+func escapeMarkdownTableCell(cell string) string {
+	cell = strings.ReplaceAll(cell, "|", `\|`)
+	cell = strings.ReplaceAll(cell, "\r\n", "\n")
+	return strings.Join(strings.FieldsFunc(cell, func(r rune) bool { return r == '\n' }), "<br>")
+}
+
 // --- output cleanup ---
 
 var reMultiNL = regexp.MustCompile(`\n{3,}`)
@@ -152,8 +160,10 @@ func markdownToText(md string) string {
 	s = regexp.MustCompile("`[^`]+`").ReplaceAllStringFunc(s, func(m string) string {
 		return strings.Trim(m, "`")
 	})
-	s = regexp.MustCompile(`\[([^\]]+)\]\([^)]+\)`).ReplaceAllString(s, "$1")
+	// Images before links: the link pattern would otherwise match the
+	// [alt](url) part of an image and leave its leading "!" behind.
 	s = regexp.MustCompile(`!\[([^\]]*)\]\([^)]+\)`).ReplaceAllString(s, "$1")
+	s = regexp.MustCompile(`\[([^\]]+)\]\([^)]+\)`).ReplaceAllString(s, "$1")
 	s = reMultiNL.ReplaceAllString(s, "\n\n")
 	return strings.TrimSpace(s)
 }

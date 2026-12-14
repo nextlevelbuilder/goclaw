@@ -25,6 +25,7 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/channels/discord"
 	"github.com/nextlevelbuilder/goclaw/internal/channels/facebook"
 	"github.com/nextlevelbuilder/goclaw/internal/channels/feishu"
+	"github.com/nextlevelbuilder/goclaw/internal/channels/mattermost"
 	"github.com/nextlevelbuilder/goclaw/internal/channels/pancake"
 	slackchannel "github.com/nextlevelbuilder/goclaw/internal/channels/slack"
 	"github.com/nextlevelbuilder/goclaw/internal/channels/telegram"
@@ -288,7 +289,11 @@ func runGateway() {
 	}
 
 	slog.Debug("creating mcpMgr via setupToolRegistry")
-	toolsReg, execApprovalMgr, mcpMgr, sandboxMgr, browserMgr, webFetchTool, ttsTool, audioMgr, permPE, toolPE, dataDir, agentCfg := setupToolRegistry(cfg, workspace, providerRegistry)
+	toolsReg, execApprovalMgr, mcpMgr, sandboxMgr, browserMgr, webFetchTool, ttsTool, audioMgr, permPE, toolPE, dataDir, agentCfg, err := setupToolRegistry(cfg, workspace, providerRegistry)
+	if err != nil {
+		slog.Warn("security.sandbox_unavailable", "configured_mode", cfg.Agents.Defaults.Sandbox.Mode, "error", err)
+		os.Exit(1)
+	}
 	slog.Debug("setupToolRegistry completed", "mcpMgr_nil", mcpMgr == nil)
 	if browserMgr != nil {
 		defer browserMgr.Close()
@@ -395,6 +400,16 @@ func runGateway() {
 		applyUserAllowedPaths(toolsReg, paths)
 		slog.Info("filesystem allowed paths reapplied from system_configs", "paths", len(paths))
 	}
+
+	// Rebuild the audio manager for the same reason: setupToolRegistry built it
+	// from the JSON5 config before DB secrets and system_configs were applied,
+	// so dashboard-only TTS providers were missing and the primary fell back to
+	// Edge. Runs even without system_configs, since DB secrets alone can add
+	// providers. Must stay above the first audioMgr consumer below. Safe: server
+	// has not started, no in-flight tool calls.
+	audioMgr = reapplyAudioManager(cfg, toolsReg, ttsTool)
+	slog.Info("tts enabled", "provider", audioMgr.PrimaryProvider(), "auto", string(audioMgr.AutoMode()))
+
 	// MCP servers: load from database (single source of truth).
 	// pgStores.MCP is nil on SQLite/desktop builds that don't support MCP tables.
 	// Apply store to MCP manager so ListToolsForAgent can query DB.
@@ -421,35 +436,38 @@ func runGateway() {
 	teamWorkEmbedder := setupMemoryEmbeddings(pgStores, providerRegistry)
 	usageCapSvc := usagecaps.NewService(pgStores.UsageCaps, pgStores.Providers)
 
-	// Resolve background provider for consolidation + vault enrichment.
-	// Fallback: background.provider → agent.default_provider → first registered provider.
-	bgProvider, bgModel := resolveBackgroundProvider(cfg, providerRegistry)
-
-	// V3: Wire consolidation pipeline (episodic → semantic → KG → dreaming)
+	// V3: Wire consolidation pipeline (episodic → semantic → KG → dreaming).
+	// Always register: the workers resolve the tenant's background provider per
+	// event, so a provider added through the web UI after startup is used
+	// without a restart. A provider resolvable now (gateway.background_provider,
+	// agents.defaults.provider, or the first registered one) pins the KG
+	// extractor as before; otherwise the semantic worker resolves it per event.
 	if pgStores.Episodic != nil {
+		var kgExtractor consolidation.EntityExtractor
+		bgProvider, bgModel := resolveBackgroundProvider(cfg, providerRegistry)
+		if bgProvider != nil && pgStores.KnowledgeGraph != nil {
+			e := kg.NewExtractor(bgProvider, bgModel, 0)
+			e.SetUsageCapService(usageCapSvc)
+			kgExtractor = e
+		}
+		cleanupConsolidation := consolidation.Register(consolidation.ConsolidationDeps{
+			EpisodicStore: pgStores.Episodic,
+			MemoryStore:   pgStores.Memory,
+			KGStore:       pgStores.KnowledgeGraph,
+			SessionStore:  pgStores.Sessions,
+			EventBus:      domainBus,
+			SystemConfigs: pgStores.SystemConfigs,
+			Registry:      providerRegistry,
+			Extractor:     kgExtractor,
+			AlertDeps:     bgalert.AlertDeps{SystemConfigs: pgStores.SystemConfigs, MsgBus: msgBus},
+			UsageCaps:     usageCapSvc,
+			AgentStore:    pgStores.Agents,
+		})
+		defer cleanupConsolidation()
 		if bgProvider != nil {
-			var kgExtractor *kg.Extractor
-			if pgStores.KnowledgeGraph != nil {
-				kgExtractor = kg.NewExtractor(bgProvider, bgModel, 0)
-				kgExtractor.SetUsageCapService(usageCapSvc)
-			}
-			cleanupConsolidation := consolidation.Register(consolidation.ConsolidationDeps{
-				EpisodicStore: pgStores.Episodic,
-				MemoryStore:   pgStores.Memory,
-				KGStore:       pgStores.KnowledgeGraph,
-				SessionStore:  pgStores.Sessions,
-				EventBus:      domainBus,
-				SystemConfigs: pgStores.SystemConfigs,
-				Registry:      providerRegistry,
-				Extractor:     kgExtractor,
-				AlertDeps:     bgalert.AlertDeps{SystemConfigs: pgStores.SystemConfigs, MsgBus: msgBus},
-				UsageCaps:     usageCapSvc,
-				AgentStore:    pgStores.Agents,
-			})
-			defer cleanupConsolidation()
 			slog.Info("consolidation pipeline registered", "provider", bgProvider.Name(), "model", bgModel)
 		} else {
-			slog.Warn("consolidation pipeline skipped: no provider available")
+			slog.Info("consolidation pipeline registered; background provider will be resolved per tenant when one is configured")
 		}
 	}
 
@@ -533,6 +551,7 @@ func runGateway() {
 	// Create gateway server and wire enforcement
 	server := gateway.NewServer(cfg, msgBus, agentRouter, pgStores.Sessions, toolsReg)
 	server.SetVersion(Version)
+	mattermost.SetVersion(Version)
 	server.SetDB(pgStores.DB)
 	server.SetPolicyEngine(permPE)
 	server.SetToolPolicy(toolPE)
@@ -910,6 +929,7 @@ func runGateway() {
 		instanceLoader.RegisterFactory(channels.TypeZaloPersonal, zalopersonal.FactoryWithPendingStore(pgStores.PendingMessages))
 		instanceLoader.RegisterFactory(channels.TypeWhatsApp, whatsapp.FactoryWithDBAudio(pgStores.DB, pgStores.PendingMessages, "pgx", audioMgr, pgStores.BuiltinTools))
 		instanceLoader.RegisterFactory(channels.TypeSlack, slackchannel.FactoryWithPendingStore(pgStores.PendingMessages))
+		instanceLoader.RegisterFactory(channels.TypeMattermost, mattermost.FactoryWithPendingStore(pgStores.PendingMessages))
 		instanceLoader.RegisterFactory(channels.TypeFacebook, facebook.Factory)
 		instanceLoader.RegisterFactory(channels.TypePancake, pancake.Factory)
 		// Bitrix24: factory needs the portal store + encKey injected so each

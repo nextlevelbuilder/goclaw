@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	defaultClaudeModel  = "claude-sonnet-4-5-20250929"
+	defaultClaudeModel  = "claude-sonnet-5-5"
 	anthropicAPIBase    = "https://api.anthropic.com/v1"
 	anthropicAPIVersion = "2023-06-01"
 )
@@ -240,7 +240,7 @@ func (p *AnthropicProvider) parseResponse(resp *anthropicResponse) *ChatResponse
 	switch resp.StopReason {
 	case "tool_use":
 		result.FinishReason = "tool_calls"
-	case "max_tokens":
+	case "max_tokens", "model_context_window_exceeded":
 		result.FinishReason = "length"
 	default:
 		result.FinishReason = "stop"

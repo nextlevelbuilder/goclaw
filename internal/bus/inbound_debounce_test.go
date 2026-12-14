@@ -3,6 +3,7 @@ package bus
 import (
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -283,5 +284,59 @@ func waitInbound(t *testing.T, ch <-chan InboundMessage) InboundMessage {
 	case <-time.After(500 * time.Millisecond):
 		t.Fatal("timed out waiting for debounced message")
 		return InboundMessage{}
+	}
+}
+
+func TestInboundDebouncerStopWaitsForInFlightTimerFlush(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var mu sync.Mutex
+	var flushed int
+
+	d := NewInboundDebouncer(15*time.Millisecond, func(msg InboundMessage) {
+		if msg.Content == "timer-msg" {
+			close(started)
+			<-release
+		}
+		mu.Lock()
+		flushed++
+		mu.Unlock()
+	})
+
+	d.Push(InboundMessage{Channel: "telegram", ChatID: "chat-stop", SenderID: "user-1", Content: "timer-msg"})
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("timer flush callback did not start")
+	}
+
+	stopDone := make(chan struct{})
+	go func() {
+		d.Stop()
+		close(stopDone)
+	}()
+
+	// Stop must not return until the in-flight timer flush callback finishes.
+	select {
+	case <-stopDone:
+		t.Fatal("Stop returned while timer flush callback was still running")
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	// New pushes after Stop has started must not run flushFn.
+	d.Push(InboundMessage{Channel: "telegram", ChatID: "chat-stop", SenderID: "user-1", Content: "after-stop"})
+
+	close(release)
+	select {
+	case <-stopDone:
+	case <-time.After(time.Second):
+		t.Fatal("Stop did not return after timer flush callback finished")
+	}
+
+	mu.Lock()
+	got := flushed
+	mu.Unlock()
+	if got != 1 {
+		t.Fatalf("flushed count = %d, want 1", got)
 	}
 }

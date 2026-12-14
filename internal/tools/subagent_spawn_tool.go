@@ -244,12 +244,7 @@ func (t *SpawnTool) executeSubagentSync(ctx context.Context, args map[string]any
 		return ErrorResult(fmt.Sprintf("Subagent '%s' failed: %v", label, err))
 	}
 
-	forUser := fmt.Sprintf("Subagent '%s' completed.", label)
-	if len(result) > 500 {
-		forUser += "\n" + result[:500] + "..."
-	} else {
-		forUser += "\n" + result
-	}
+	forUser := fmt.Sprintf("Subagent '%s' completed.\n%s", label, truncate(result, 500))
 
 	forLLM := fmt.Sprintf("Subagent '%s' completed in %d iterations.\n\nFull result:\n%s",
 		label, iterations, result)

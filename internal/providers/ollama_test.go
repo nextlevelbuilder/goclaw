@@ -2,7 +2,13 @@ package providers
 
 import (
 	"context"
+	"encoding/base64"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -20,6 +26,25 @@ func TestOllamaBuildRequest_ThinkDefaultsToFalse(t *testing.T) {
 	value, ok := ollamaReq.Think.Value.(bool)
 	require.True(t, ok, "expected Think.Value to be a bool")
 	assert.False(t, value)
+}
+
+// TestOllamaBuildRequest_ForwardsImages verifies that base64 image
+// attachments on user messages reach the native Ollama request as raw bytes.
+func TestOllamaBuildRequest_ForwardsImages(t *testing.T) {
+	p := NewOllamaProvider("ollama", "http://localhost:11434", "llava", nil, nil)
+	req := ChatRequest{Messages: []Message{{
+		Role:    "user",
+		Content: "what is in this picture?",
+		Images: []ImageContent{
+			{MimeType: "image/png", Data: base64.StdEncoding.EncodeToString([]byte("png-bytes"))},
+			{MimeType: "image/png", Data: "!!not-base64!!"},
+		},
+	}}}
+	ollamaReq := p.buildRequest(context.Background(), req, false)
+
+	require.Len(t, ollamaReq.Messages, 1)
+	require.Len(t, ollamaReq.Messages[0].Images, 1)
+	assert.Equal(t, []byte("png-bytes"), []byte(ollamaReq.Messages[0].Images[0]))
 }
 
 // TestOllamaBuildRequest_ThinkOverride verifies that WithThinkingEnabled
@@ -62,4 +87,187 @@ func TestOllamaThinkingEnabledAccessor(t *testing.T) {
 	p.WithThinkingEnabled(&trueVal)
 	require.NotNil(t, p.ThinkingEnabled())
 	assert.True(t, *p.ThinkingEnabled())
+}
+
+// TestOllamaChatStream_ToolCallsBeforeDoneChunk verifies that tool calls are
+// kept when Ollama emits them in an intermediate (done=false) chunk and sends
+// a final done=true chunk with an empty message, which is how Ollama streams
+// tool calls.
+func TestOllamaChatStream_ToolCallsBeforeDoneChunk(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		_, _ = io.WriteString(w, `{"model":"m","message":{"role":"assistant","content":"","tool_calls":[{"function":{"name":"get_weather","arguments":{"city":"Paris"}}}]},"done":false}`+"\n")
+		_, _ = io.WriteString(w, `{"model":"m","message":{"role":"assistant","content":""},"done":true,"done_reason":"stop","prompt_eval_count":3,"eval_count":5}`+"\n")
+	}))
+	defer srv.Close()
+
+	numCtx := 4096
+	p := NewOllamaProvider("ollama", srv.URL, "m", &numCtx, nil)
+	resp, err := p.ChatStream(context.Background(),
+		ChatRequest{Messages: []Message{{Role: "user", Content: "weather in Paris?"}}},
+		func(StreamChunk) {})
+
+	require.NoError(t, err)
+	require.Len(t, resp.ToolCalls, 1)
+	assert.Equal(t, "get_weather", resp.ToolCalls[0].Name)
+	assert.Equal(t, "Paris", resp.ToolCalls[0].Arguments["city"])
+	assert.Equal(t, "tool_calls", resp.FinishReason)
+	assert.Empty(t, resp.Content)
+	require.NotNil(t, resp.Usage)
+	assert.Equal(t, 8, resp.Usage.TotalTokens)
+}
+
+func TestOllamaChatStream_ToolCallsOnlyInDoneChunk(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		_, _ = io.WriteString(w, `{"model":"m","message":{"role":"assistant","content":""},"done":false}`+"\n")
+		_, _ = io.WriteString(w, `{"model":"m","message":{"role":"assistant","content":"","tool_calls":[{"function":{"name":"get_weather","arguments":{"city":"Paris"}}}]},"done":true,"done_reason":"stop"}`+"\n")
+	}))
+	defer srv.Close()
+
+	numCtx := 4096
+	p := NewOllamaProvider("ollama", srv.URL, "m", &numCtx, nil)
+	resp, err := p.ChatStream(context.Background(),
+		ChatRequest{Messages: []Message{{Role: "user", Content: "weather in Paris?"}}},
+		func(StreamChunk) {})
+
+	require.NoError(t, err)
+	require.Len(t, resp.ToolCalls, 1)
+	assert.Equal(t, "get_weather", resp.ToolCalls[0].Name)
+	assert.Equal(t, "tool_calls", resp.FinishReason)
+	assert.Empty(t, resp.Content)
+}
+
+func TestOllamaChatStream_ToolCallRepeatedInDoneChunkIsNotDuplicated(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		call := `"tool_calls":[{"function":{"name":"get_weather","arguments":{"city":"Paris"}}}]`
+		_, _ = io.WriteString(w, `{"model":"m","message":{"role":"assistant","content":"",`+call+`},"done":false}`+"\n")
+		_, _ = io.WriteString(w, `{"model":"m","message":{"role":"assistant","content":"",`+call+`},"done":true,"done_reason":"stop"}`+"\n")
+	}))
+	defer srv.Close()
+
+	numCtx := 4096
+	p := NewOllamaProvider("ollama", srv.URL, "m", &numCtx, nil)
+	resp, err := p.ChatStream(context.Background(),
+		ChatRequest{Messages: []Message{{Role: "user", Content: "weather in Paris?"}}},
+		func(StreamChunk) {})
+
+	require.NoError(t, err)
+	require.Len(t, resp.ToolCalls, 1)
+}
+
+// TestOllamaBuildRequest_ToolSchemaPreserved verifies that buildRequest keeps
+// enum/items/nested properties and accepts a []any "required" list (as produced
+// by JSON-decoded MCP schemas), instead of only copying type and description.
+func TestOllamaBuildRequest_ToolSchemaPreserved(t *testing.T) {
+	p := NewOllamaProvider("ollama", "http://localhost:11434", "llama3.3", nil, nil)
+	req := ChatRequest{
+		Messages: []Message{{Role: "user", Content: "hi"}},
+		Tools: []ToolDefinition{{
+			Type: "function",
+			Function: &ToolFunctionSchema{
+				Name: "t",
+				Parameters: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"mode": map[string]any{"type": "string", "enum": []any{"a", "b"}},
+						"tags": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+						"opts": map[string]any{
+							"type":       "object",
+							"properties": map[string]any{"x": map[string]any{"type": "integer"}},
+							"required":   []any{"x"},
+						},
+					},
+					"required": []any{"mode"},
+				},
+			},
+		}},
+	}
+	ollamaReq := p.buildRequest(context.Background(), req, false)
+	require.Len(t, ollamaReq.Tools, 1)
+	params := ollamaReq.Tools[0].Function.Parameters
+
+	assert.Equal(t, []string{"mode"}, params.Required)
+
+	mode, ok := params.Properties.Get("mode")
+	require.True(t, ok)
+	assert.Equal(t, []any{"a", "b"}, mode.Enum)
+
+	tags, ok := params.Properties.Get("tags")
+	require.True(t, ok)
+	assert.NotNil(t, tags.Items)
+
+	opts, ok := params.Properties.Get("opts")
+	require.True(t, ok)
+	require.NotNil(t, opts.Properties)
+	_, ok = opts.Properties.Get("x")
+	assert.True(t, ok)
+	assert.Equal(t, []string{"x"}, opts.Required)
+}
+
+// A stream that breaks after output reached the caller must not be replayed,
+// otherwise the already delivered text is emitted a second time.
+func TestOllamaChatStream_NoRetryAfterChunkEmitted(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		_, _ = io.WriteString(w, `{"model":"m","message":{"role":"assistant","content":"Hel"},"done":false}`+"\n")
+		w.(http.Flusher).Flush()
+		panic(http.ErrAbortHandler) // cut the connection mid-stream
+	}))
+	defer srv.Close()
+
+	numCtx := 4096
+	p := NewOllamaProvider("ollama", srv.URL, "m", &numCtx, nil)
+	p.retryConfig = RetryConfig{Attempts: 3, MinDelay: time.Millisecond, MaxDelay: time.Millisecond}
+
+	var got string
+	_, err := p.ChatStream(context.Background(), ChatRequest{
+		Messages: []Message{{Role: "user", Content: "hi"}},
+		Options:  map[string]any{},
+	}, func(c StreamChunk) { got += c.Content })
+
+	require.Error(t, err)
+	assert.Equal(t, int32(1), calls.Load(), "chat requests")
+	assert.Equal(t, "Hel", got)
+}
+
+func TestOllamaProvider_WithAPIKeySendsBearerAuth(t *testing.T) {
+	var showAuth, chatAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/show":
+			showAuth = r.Header.Get("Authorization")
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"model_info":{"llama.context_length":32768}}`)
+		case "/api/chat":
+			chatAuth = r.Header.Get("Authorization")
+			w.Header().Set("Content-Type", "application/x-ndjson")
+			_, _ = io.WriteString(w, `{"model":"m","message":{"role":"assistant","content":"ok"},"done":true}`+"\n")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	p := NewOllamaProvider("ollama-cloud", srv.URL, "m", nil, nil).WithAPIKey("ollama-secret-key")
+	resp, err := p.Chat(context.Background(), ChatRequest{
+		Messages: []Message{{Role: "user", Content: "hi"}},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "ok", resp.Content)
+	assert.Equal(t, "Bearer ollama-secret-key", showAuth, "/api/show Authorization header")
+	assert.Equal(t, "Bearer ollama-secret-key", chatAuth, "/api/chat Authorization header")
+
+	// Empty API key must not attach an Authorization header.
+	showAuth, chatAuth = "", ""
+	pNoKey := NewOllamaProvider("ollama", srv.URL, "m", nil, nil).WithAPIKey("")
+	_, err = pNoKey.Chat(context.Background(), ChatRequest{
+		Messages: []Message{{Role: "user", Content: "hi"}},
+	})
+	require.NoError(t, err)
+	assert.Empty(t, showAuth, "/api/show should have no Authorization header without key")
+	assert.Empty(t, chatAuth, "/api/chat should have no Authorization header without key")
 }

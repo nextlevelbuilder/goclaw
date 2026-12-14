@@ -29,6 +29,13 @@ func TestValidate_RejectsLinkLocal(t *testing.T) {
 	}
 }
 
+func TestValidate_RejectsAlibabaCloudMetadata(t *testing.T) {
+	_, _, err := Validate("http://100.100.100.200/latest/meta-data")
+	if err == nil {
+		t.Fatal("expected error for Alibaba Cloud metadata address, got nil")
+	}
+}
+
 func TestValidate_RejectsRFC1918(t *testing.T) {
 	cases := []string{
 		"http://10.1.2.3/",

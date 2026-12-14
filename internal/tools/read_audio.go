@@ -37,7 +37,7 @@ var audioProviderPriority = []string{"gemini", "openai", "openrouter"}
 
 // audioModelDefaults maps provider names to preferred audio-capable models.
 var audioModelDefaults = map[string]string{
-	"gemini":     "gemini-2.5-flash",
+	"gemini":     providers.GeminiDefaultModel,
 	"openai":     "gpt-4o-audio-preview",
 	"openrouter": "google/gemini-2.5-flash",
 }

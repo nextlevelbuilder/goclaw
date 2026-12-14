@@ -34,7 +34,9 @@ func CleanToolSchemas(providerName string, tools []ToolDefinition) []ToolDefinit
 func cleanFunctionSchema(profile SchemaProfile, fn ToolFunctionSchema) ToolFunctionSchema {
 	// Exempt multi-action tools from strict mode — their many optional params become
 	// required under strict, forcing models to send empty values (~200-300 wasted tokens/call).
-	useStrict := profile.StrictToolMode && !IsMultiActionSchema(fn.Parameters)
+	// Open maps are exempt too: strict mode rejects them.
+	useStrict := profile.StrictToolMode && !IsMultiActionSchema(fn.Parameters) &&
+		!hasOpenMap(profile, fn.Parameters)
 
 	var strictPtr *bool
 	if useStrict {

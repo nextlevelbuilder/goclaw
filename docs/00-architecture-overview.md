@@ -448,13 +448,15 @@ Both are intercepted before the debouncer to avoid being merged with normal mess
 
 When the process receives SIGINT or SIGTERM:
 
-1. Broadcast `shutdown` event to all connected WebSocket clients.
-2. `channelMgr.StopAll()` -- stop all channel adapters.
-3. `cronStore.Stop()` -- stop cron scheduler.
-4. `sandboxMgr.Stop()` + `ReleaseAll()` -- release Docker containers.
-6. `cancel()` -- cancel root context, propagating to consumer + scheduler.
-7. Deferred cleanup: flush tracing collector, close memory store, close browser manager, stop scheduler lanes.
-8. HTTP server shutdown with a **5-second timeout** (`context.WithTimeout`).
+1. Broadcast `shutdown` event to all connected WebSocket clients and mark the scheduler draining (`sched.MarkDraining()`).
+2. Stop periodic producers (`cronStore`, heartbeat, task ticker, webhook worker).
+3. Drain active child runs, `delegate` tool completions, and `subagent` manager runs.
+4. `sched.Stop()` -- stop scheduler lanes and wait for active runs to finish enqueueing responses.
+5. Cancel inbound consumer polling (`inboundCancel()`) and wait for debouncer flush + background delivery goroutines (`deps.BgWg`) to finish publishing outbound replies.
+6. `channelMgr.StopAll()` -- drain queued bus/shard outbound replies with live/bounded contexts and then stop all channel adapters.
+7. Close audit stream, `providerRegistry`, permission cache, and `sandboxMgr.Stop()` + `ReleaseAll()`, then call root `cancel()`.
+8. Deferred cleanup: flush tracing collector, close memory store, close browser manager.
+9. HTTP server shutdown with a **5-second timeout** (`context.WithTimeout`).
 
 ---
 

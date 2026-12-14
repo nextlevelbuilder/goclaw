@@ -14,17 +14,25 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
 )
 
-// dashScopeImageEndpoint derives the DashScope multimodal generation endpoint from the
-// stored api_base. The api_base in DB is typically an OpenAI-compat URL such as
-// https://dashscope-intl.aliyuncs.com/compatible-mode/v1
-// The real image generation endpoint lives at a different path on the same host.
-func dashScopeImageEndpoint(apiBase string) string {
-	base := strings.TrimRight(apiBase, "/")
+const defaultDashScopeHost = "https://dashscope-intl.aliyuncs.com"
 
-	// Known patterns — strip compat suffix to get the host, then build the real path.
+// dashScopeBaseHost strips OpenAI/Anthropic compatibility suffixes from a stored
+// DashScope, Bailian, or Alibaba Token Plan api_base to obtain the API host.
+// Examples:
+//   - https://dashscope-intl.aliyuncs.com/compatible-mode/v1 -> https://dashscope-intl.aliyuncs.com
+//   - https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1 -> https://token-plan.ap-southeast-1.maas.aliyuncs.com
+//   - https://token-plan.ap-southeast-1.maas.aliyuncs.com/apps/anthropic -> https://token-plan.ap-southeast-1.maas.aliyuncs.com
+func dashScopeBaseHost(apiBase string) string {
+	base := strings.TrimRight(strings.TrimSpace(apiBase), "/")
+	if base == "" {
+		return defaultDashScopeHost
+	}
+
 	for _, suffix := range []string{
 		"/compatible-mode/v1",
 		"/compatible-mode",
+		"/apps/anthropic/v1",
+		"/apps/anthropic",
 		"/openai/v1",
 		"/openai",
 		"/v1",
@@ -35,25 +43,18 @@ func dashScopeImageEndpoint(apiBase string) string {
 		}
 	}
 
-	return base + "/api/v1/services/aigc/multimodal-generation/generation"
+	return base
+}
+
+// dashScopeImageEndpoint derives the DashScope multimodal generation endpoint from the
+// stored api_base.
+func dashScopeImageEndpoint(apiBase string) string {
+	return dashScopeBaseHost(apiBase) + "/api/v1/services/aigc/multimodal-generation/generation"
 }
 
 // dashScopeTaskEndpoint returns the task polling URL for a given task_id.
 func dashScopeTaskEndpoint(apiBase, taskID string) string {
-	base := strings.TrimRight(apiBase, "/")
-	for _, suffix := range []string{
-		"/compatible-mode/v1",
-		"/compatible-mode",
-		"/openai/v1",
-		"/openai",
-		"/v1",
-	} {
-		if before, ok := strings.CutSuffix(base, suffix); ok {
-			base = before
-			break
-		}
-	}
-	return base + "/api/v1/tasks/" + taskID
+	return dashScopeBaseHost(apiBase) + "/api/v1/tasks/" + taskID
 }
 
 // callDashScopeImageGen calls the DashScope (Alibaba/Bailian) multimodal image generation API.
@@ -151,13 +152,21 @@ func callDashScopeImageGen(ctx context.Context, apiKey, apiBase, model, prompt s
 		return nil, nil, fmt.Errorf("API error %d: %s", resp.StatusCode, truncateBytes(respBody, 500))
 	}
 
-	// Parse initial response — may be synchronous (results present) or async (task_id present).
+	// Parse initial response — may be synchronous (results or choices[].message.content[].image)
+	// or async (task_id present).
 	var initResp struct {
 		Output *struct {
 			TaskID  string `json:"task_id"`
 			Results []struct {
 				URL string `json:"url"`
 			} `json:"results"`
+			Choices []struct {
+				Message struct {
+					Content []struct {
+						Image string `json:"image"`
+					} `json:"content"`
+				} `json:"message"`
+			} `json:"choices"`
 		} `json:"output"`
 	}
 	if err := json.Unmarshal(respBody, &initResp); err != nil {
@@ -168,9 +177,16 @@ func callDashScopeImageGen(ctx context.Context, apiKey, apiBase, model, prompt s
 		return nil, nil, fmt.Errorf("no output in DashScope response: %s", truncateBytes(respBody, 300))
 	}
 
-	// Synchronous result already available
+	// Synchronous result already available (legacy results[] or multimodal choices[])
 	if len(initResp.Output.Results) > 0 && initResp.Output.Results[0].URL != "" {
 		return downloadImageURL(ctx, initResp.Output.Results[0].URL)
+	}
+	for _, ch := range initResp.Output.Choices {
+		for _, part := range ch.Message.Content {
+			if part.Image != "" {
+				return downloadImageURL(ctx, part.Image)
+			}
+		}
 	}
 
 	// Async: poll the task until done

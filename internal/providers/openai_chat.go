@@ -8,10 +8,15 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
+	"time"
 )
 
 func (p *OpenAIProvider) Chat(ctx context.Context, req ChatRequest) (*ChatResponse, error) {
+	if p.isOllamaEndpoint() {
+		return p.chatOllamaNative(ctx, req)
+	}
 	model := p.resolveModel(req.Model)
 	body := p.buildRequestBody(model, req, false)
 	body = ApplyMiddlewares(body, p.middlewares, p.middlewareConfig(model, req))
@@ -60,6 +65,42 @@ func (p *OpenAIProvider) chatRequestFn(ctx context.Context, body map[string]any,
 }
 
 func (p *OpenAIProvider) ChatStream(ctx context.Context, req ChatRequest, onChunk func(StreamChunk)) (*ChatResponse, error) {
+	if p.isOllamaEndpoint() {
+		return p.chatStreamOllamaNative(ctx, req, onChunk)
+	}
+	cfg := p.retryConfig
+	if cfg.Attempts <= 0 {
+		cfg.Attempts = 1
+	}
+
+	for attempt := 1; ; attempt++ {
+		result, retryable, err := p.chatStreamOnce(ctx, req, onChunk)
+		// OpenAI-compatible upstreams (OpenRouter, DeepSeek, Groq...) can accept
+		// the request (HTTP 200) and then report a transient failure such as a
+		// rate limit as an in-stream "error" payload. The connection phase is
+		// already retried by RetryDo; here we retry only those in-stream errors,
+		// and only while nothing user-visible has been streamed yet, so
+		// text/thinking chunks are never duplicated.
+		if err == nil || !retryable || !IsRetryableError(err) || attempt >= cfg.Attempts {
+			return result, err
+		}
+
+		delay := computeDelay(cfg, attempt, err)
+		if hook := retryHookFromContext(ctx); hook != nil {
+			hook(attempt, cfg.Attempts, err)
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(delay):
+		}
+	}
+}
+
+// chatStreamOnce performs a single streaming request. The returned bool reports
+// whether a failure arrived as an in-stream error payload before any
+// user-visible content was emitted, i.e. whether the stream can safely be retried.
+func (p *OpenAIProvider) chatStreamOnce(ctx context.Context, req ChatRequest, onChunk func(StreamChunk)) (*ChatResponse, bool, error) {
 	model := p.resolveModel(req.Model)
 	// stripThinking suppresses user-visible reasoning while leaving
 	// Usage.ThinkingTokens untouched (the usage chunk below still records it).
@@ -67,7 +108,7 @@ func (p *OpenAIProvider) ChatStream(ctx context.Context, req ChatRequest, onChun
 	body := p.buildRequestBody(model, req, true)
 	body = ApplyMiddlewares(body, p.middlewares, p.middlewareConfig(model, req))
 
-	// Retry only the connection phase; once streaming starts, no retry.
+	// RetryDo covers the connection phase; pre-output in-stream errors are retried by ChatStream.
 	respBody, err := RetryDo(ctx, p.retryConfig, func() (io.ReadCloser, error) {
 		return p.doRequest(ctx, body)
 	})
@@ -82,24 +123,43 @@ func (p *OpenAIProvider) ChatStream(ctx context.Context, req ChatRequest, onChun
 		}
 	}
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	// Wrap respBody so ctx cancellation closes the socket, unblocking bufio.Scanner.
 	cb := NewCtxBody(ctx, respBody)
 	defer cb.Close()
 
 	result := &ChatResponse{FinishReason: "stop"}
-	accumulators := make(map[int]*toolCallAccumulator)
+	emitted := false
+	if onChunk != nil {
+		userOnChunk := onChunk
+		onChunk = func(chunk StreamChunk) {
+			if chunk.Content != "" || chunk.Thinking != "" {
+				emitted = true
+			}
+			userOnChunk(chunk)
+		}
+	}
+	// Keyed by tc.Index. A slot holds more than one call when a provider
+	// reuses an index for the next parallel call; the last one is being filled.
+	accumulators := make(map[int][]*toolCallAccumulator)
 	normalizer := newControlOutputNormalizer(req.Tools)
 	var textToolCalls []ToolCall
 
 	sse := NewSSEScanner(cb)
+	sawFinish := false
 	for sse.Next() {
 		data := sse.Data()
 
 		var chunk openAIStreamChunk
 		if err := json.Unmarshal([]byte(data), &chunk); err != nil {
 			continue
+		}
+
+		// The HTTP status is already 200 once streaming starts, so upstream
+		// failures arrive as an "error" payload in the stream itself.
+		if msg := streamErrorMessage(chunk.Error); msg != "" {
+			return nil, !emitted, fmt.Errorf("%s: stream error: %s", p.name, msg)
 		}
 
 		// Usage chunk often has empty choices — extract usage before skipping.
@@ -164,12 +224,17 @@ func (p *OpenAIProvider) ChatStream(ctx context.Context, req ChatRequest, onChun
 
 		// Accumulate streamed tool calls
 		for _, tc := range delta.ToolCalls {
-			acc, ok := accumulators[tc.Index]
-			if !ok {
+			var acc *toolCallAccumulator
+			if calls := accumulators[tc.Index]; len(calls) > 0 {
+				acc = calls[len(calls)-1]
+			}
+			// Some OpenAI-compatible servers send every parallel call with the
+			// same index. A different id plus a function name starts a new call.
+			if acc == nil || (tc.ID != "" && acc.ID != "" && tc.ID != acc.ID && tc.Function.Name != "") {
 				acc = &toolCallAccumulator{
 					ToolCall: ToolCall{ID: tc.ID, Name: strings.TrimSpace(tc.Function.Name)},
 				}
-				accumulators[tc.Index] = acc
+				accumulators[tc.Index] = append(accumulators[tc.Index], acc)
 			}
 			if tc.Function.Name != "" {
 				acc.Name = strings.TrimSpace(tc.Function.Name)
@@ -182,6 +247,7 @@ func (p *OpenAIProvider) ChatStream(ctx context.Context, req ChatRequest, onChun
 
 		if chunk.Choices[0].FinishReason != "" {
 			result.FinishReason = chunk.Choices[0].FinishReason
+			sawFinish = true
 		}
 
 	}
@@ -192,29 +258,42 @@ func (p *OpenAIProvider) ChatStream(ctx context.Context, req ChatRequest, onChun
 
 	// Check for scanner errors (timeout, connection reset, etc.)
 	if err := sse.Err(); err != nil {
-		return result, fmt.Errorf("%s: stream read error: %w", p.name, err)
+		return result, false, fmt.Errorf("%s: stream read error: %w", p.name, err)
+	}
+
+	// A clean EOF is not a completed reply. OpenAI-compatible servers signal
+	// the end with [DONE], or with a finish_reason when they omit it. Without
+	// either, the default FinishReason "stop" would present a cut stream as done.
+	if !sse.SawDone() && !sawFinish {
+		result.FinishReason = ""
+		return result, false, fmt.Errorf("%s: stream ended before [DONE] without finish_reason", p.name)
 	}
 
 	// Parse accumulated tool call arguments.
-	// Iterate the map directly (not 0..len(accumulators)-1): providers are not
-	// guaranteed to emit contiguous zero-based tc.Index values in delta.ToolCalls,
-	// so indexing by position can miss populated slots and hit a nil accumulator,
-	// causing a nil-pointer panic (observed with the point-p1/9router provider).
-	for _, acc := range accumulators {
-		if acc == nil {
-			continue
+	// Providers are not guaranteed to emit contiguous zero-based tc.Index
+	// values (point-p1/9router), so walking 0..len-1 can hit a nil slot and
+	// panic. Ranging the map is safe but unordered: parallel calls would run
+	// and be stored in a random order. Sort the indexes that were actually
+	// seen and emit those calls in the order the model assigned.
+	indexes := make([]int, 0, len(accumulators))
+	for idx := range accumulators {
+		indexes = append(indexes, idx)
+	}
+	slices.Sort(indexes)
+	for _, idx := range indexes {
+		for _, acc := range accumulators[idx] {
+			args := make(map[string]any)
+			if err := json.Unmarshal([]byte(acc.rawArgs), &args); err != nil && acc.rawArgs != "" {
+				slog.Warn("openai_stream: failed to parse tool call arguments",
+					"tool", acc.Name, "raw_len", len(acc.rawArgs), "error", err)
+				acc.ParseError = fmt.Sprintf("malformed JSON (%d chars): %v", len(acc.rawArgs), err)
+			}
+			acc.Arguments = args
+			if acc.thoughtSig != "" {
+				acc.Metadata = map[string]string{"thought_signature": acc.thoughtSig}
+			}
+			result.ToolCalls = append(result.ToolCalls, acc.ToolCall)
 		}
-		args := make(map[string]any)
-		if err := json.Unmarshal([]byte(acc.rawArgs), &args); err != nil && acc.rawArgs != "" {
-			slog.Warn("openai_stream: failed to parse tool call arguments",
-				"tool", acc.Name, "raw_len", len(acc.rawArgs), "error", err)
-			acc.ParseError = fmt.Sprintf("malformed JSON (%d chars): %v", len(acc.rawArgs), err)
-		}
-		acc.Arguments = args
-		if acc.thoughtSig != "" {
-			acc.Metadata = map[string]string{"thought_signature": acc.thoughtSig}
-		}
-		result.ToolCalls = append(result.ToolCalls, acc.ToolCall)
 	}
 	result.ToolCalls = append(result.ToolCalls, textToolCalls...)
 
@@ -228,7 +307,7 @@ func (p *OpenAIProvider) ChatStream(ctx context.Context, req ChatRequest, onChun
 		onChunk(StreamChunk{Done: true})
 	}
 
-	return result, nil
+	return result, false, nil
 }
 
 const maxToolCallIDLen = 40

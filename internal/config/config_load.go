@@ -47,6 +47,19 @@ func insecureNoAuthOptIn() bool {
 	}
 }
 
+// JoinHostPort builds a "host:port" address from the gateway host setting.
+// IPv6 literals are accepted both bare ("::1") and bracketed ("[::1]").
+func JoinHostPort(host string, port int) string {
+	return net.JoinHostPort(unbracketHost(host), strconv.Itoa(port))
+}
+
+func unbracketHost(host string) string {
+	if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
+		return host[1 : len(host)-1]
+	}
+	return host
+}
+
 func isLoopbackGatewayHost(host string) bool {
 	host = strings.TrimSpace(host)
 	if host == "" {
@@ -81,7 +94,7 @@ func Default() *Config {
 				Workspace:           "~/.goclaw/workspace",
 				RestrictToWorkspace: true,
 				Provider:            "anthropic",
-				Model:               "claude-sonnet-4-5-20250929",
+				Model:               "claude-sonnet-5-5",
 				MaxTokens:           DefaultMaxTokens,
 				Temperature:         DefaultTemperature,
 				MaxToolIterations:   DefaultMaxIterations,
@@ -202,6 +215,8 @@ func (c *Config) applyEnvOverrides() {
 	envStr("GOCLAW_SLACK_BOT_TOKEN", &c.Channels.Slack.BotToken)
 	envStr("GOCLAW_SLACK_APP_TOKEN", &c.Channels.Slack.AppToken)
 	envStr("GOCLAW_SLACK_USER_TOKEN", &c.Channels.Slack.UserToken)
+	envStr("GOCLAW_MATTERMOST_SERVER_URL", &c.Channels.Mattermost.ServerURL)
+	envStr("GOCLAW_MATTERMOST_BOT_TOKEN", &c.Channels.Mattermost.BotToken)
 
 	// TTS secrets
 	envStr("GOCLAW_TTS_OPENAI_API_KEY", &c.Tts.OpenAI.APIKey)
@@ -225,6 +240,9 @@ func (c *Config) applyEnvOverrides() {
 	// WhatsApp is enabled via config or DB instances (no bridge_url needed).
 	if c.Channels.Slack.BotToken != "" && c.Channels.Slack.AppToken != "" {
 		c.Channels.Slack.Enabled = true
+	}
+	if c.Channels.Mattermost.ServerURL != "" && c.Channels.Mattermost.BotToken != "" {
+		c.Channels.Mattermost.Enabled = true
 	}
 
 	// Claude CLI provider

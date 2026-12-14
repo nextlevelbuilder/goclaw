@@ -60,3 +60,38 @@ func TestSeedConfigForContextDoesNotCreateSkillUploadTenantOverride(t *testing.T
 		t.Fatalf("%s should not be seeded; missing key lets SKILL.md frontmatter override global config", config.SkillMaxUploadSizeSystemConfigKey)
 	}
 }
+
+func TestSeedConfigForContextKeepsHostedCDPEndpointOutOfSystemConfigs(t *testing.T) {
+	t.Parallel()
+
+	const (
+		legacyOrigin = "ws://chrome:9222"
+		hostedCDP    = "wss://browser.example.test/session/path-credential?token=query-credential"
+	)
+	ctx := store.WithTenantID(context.Background(), store.MasterTenantID)
+	sc := &captureSystemConfigStore{data: map[string]string{}}
+	cfg := config.Default()
+	cfg.Tools.Browser.RemoteURL = hostedCDP
+
+	seedConfigForContext(ctx, sc, cfg, true)
+	if _, exists := sc.data[config.BrowserRemoteURLSystemConfigKey]; exists {
+		t.Fatal("startup seed wrote a private CDP endpoint to system configs")
+	}
+
+	legacy := config.Default()
+	legacy.Tools.Browser.RemoteURL = legacyOrigin
+	seedConfigForContext(ctx, sc, legacy, false)
+	if sc.data[config.BrowserRemoteURLSystemConfigKey] != legacyOrigin {
+		t.Fatal("legacy discovery origin was not synced")
+	}
+
+	seedConfigForContext(ctx, sc, cfg, false)
+	if sc.data[config.BrowserRemoteURLSystemConfigKey] != legacyOrigin {
+		t.Fatal("config apply overwrote the legacy origin with a private CDP endpoint")
+	}
+
+	cfg.ApplySystemConfigs(sc.data)
+	if cfg.Tools.Browser.RemoteURL != hostedCDP {
+		t.Fatal("system-config readback replaced the private CDP endpoint")
+	}
+}

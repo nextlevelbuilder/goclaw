@@ -15,11 +15,11 @@
 #
 # Docker image variants:
 #   latest       — Backend + embedded web UI + Python (recommended)
-#   latest-base  — Backend API-only, no web UI, no runtimes
-#   latest-full  — All runtimes + skill dependencies pre-installed
-#   latest-otel  — Latest + OpenTelemetry tracing
+#   base         — Backend API-only, no web UI, no runtimes
+#   full         — All runtimes + skill dependencies pre-installed
+#   v<version>, v<version>-base, v<version>-full — pinned release tags
 #
-# With OTel tracing:  add -f docker-compose.otel.yml
+# With OTel tracing:  add -f docker-compose.otel.yml (builds from source)
 # With Claude CLI:    add -f docker-compose.claude-cli.yml
 
 services:

@@ -63,6 +63,10 @@ func (h *ProvidersHandler) handleVerifyEmbedding(w http.ResponseWriter, r *http.
 	if es != nil && es.APIBase != "" {
 		apiBase = es.APIBase
 	}
+	// Local Ollama may be saved without api_base; don't fall through to the OpenAI default.
+	if apiBase == "" && p.ProviderType == store.ProviderOllama {
+		apiBase = "http://localhost:11434/v1"
+	}
 
 	ep := memory.NewOpenAIEmbeddingProvider(p.Name, p.APIKey, apiBase, model)
 

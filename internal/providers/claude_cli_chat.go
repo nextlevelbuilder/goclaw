@@ -85,7 +85,14 @@ func (p *ClaudeCLIProvider) Chat(ctx context.Context, req ChatRequest) (*ChatRes
 				}
 				continue
 			}
-			return nil, fmt.Errorf("claude-cli: %w (stderr: %s)", err, stderr.String())
+			stderrStr := stderr.String()
+			if strings.TrimSpace(stderrStr) == "" {
+				// claude-cli reports API errors in the result on stdout, not stderr.
+				if msg := cliResultError(output); msg != "" {
+					stderrStr = "result: " + msg
+				}
+			}
+			return nil, fmt.Errorf("claude-cli: %w (stderr: %s)", err, stderrStr)
 		}
 
 		return parseJSONResponse(output)
@@ -228,11 +235,7 @@ func (p *ClaudeCLIProvider) ChatStream(ctx context.Context, req ChatRequest, onC
 					}
 				}
 				if ev.Usage != nil {
-					finalResp.Usage = &Usage{
-						PromptTokens:     ev.Usage.InputTokens,
-						CompletionTokens: ev.Usage.OutputTokens,
-						TotalTokens:      ev.Usage.InputTokens + ev.Usage.OutputTokens,
-					}
+					finalResp.Usage = usageFromCLI(ev.Usage)
 				}
 			}
 		}

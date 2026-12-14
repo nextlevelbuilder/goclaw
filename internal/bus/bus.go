@@ -14,7 +14,7 @@ type MessageBus struct {
 	outbound chan OutboundMessage
 
 	// Channel message handlers (channel name → handler)
-	handlers map[string]MessageHandler
+	handlers  map[string]MessageHandler
 	handlerMu sync.RWMutex
 
 	// Event subscribers (subscriber ID → handler)
@@ -81,6 +81,17 @@ func (mb *MessageBus) SubscribeOutbound(ctx context.Context) (OutboundMessage, b
 	case msg := <-mb.outbound:
 		return msg, true
 	case <-ctx.Done():
+		return OutboundMessage{}, false
+	}
+}
+
+// TryConsumeOutbound pops a queued outbound message without blocking.
+// Used during dispatcher shutdown to flush already-enqueued replies before closing channels.
+func (mb *MessageBus) TryConsumeOutbound() (OutboundMessage, bool) {
+	select {
+	case msg := <-mb.outbound:
+		return msg, true
+	default:
 		return OutboundMessage{}, false
 	}
 }

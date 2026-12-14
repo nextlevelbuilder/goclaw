@@ -31,7 +31,9 @@ func (c *Channel) buildGroupPairingReply(code string) string {
 
 // sendPairingReply generates a pairing code and sends the reply to the user.
 // Debounces: won't send another reply to the same user within 60 seconds.
-func (c *Channel) sendPairingReply(ctx context.Context, chatID int64, userID, username string) {
+// displayName and username are stored in the request metadata so the Nodes
+// page can show who is asking: an unpaired sender has no contact row yet.
+func (c *Channel) sendPairingReply(ctx context.Context, chatID int64, userID, username, displayName string) {
 	ps := c.PairingService()
 	if ps == nil {
 		return
@@ -42,8 +44,7 @@ func (c *Channel) sendPairingReply(ctx context.Context, chatID int64, userID, us
 		return
 	}
 
-	meta := map[string]string{"username": username}
-	code, err := ps.RequestPairing(ctx, userID, c.Name(), fmt.Sprintf("%d", chatID), "default", meta)
+	code, err := ps.RequestPairing(ctx, userID, c.Name(), fmt.Sprintf("%d", chatID), "default", pairingSenderMetadata(username, displayName))
 	if err != nil {
 		slog.Debug("pairing request failed", "user_id", userID, "error", err)
 		return
@@ -179,4 +180,20 @@ func DefaultMenuCommands() []telego.BotCommand {
 		{Command: "addcron", Description: "Add a cron manager (reply to their message)"},
 		{Command: "removecron", Description: "Remove a cron manager (reply to their message)"},
 	}
+}
+
+// pairingSenderMetadata builds the metadata stored with a DM pairing request.
+// Empty values are left out; nil is returned when both are empty.
+func pairingSenderMetadata(username, displayName string) map[string]string {
+	meta := map[string]string{}
+	if username != "" {
+		meta["username"] = username
+	}
+	if displayName != "" {
+		meta["display_name"] = displayName
+	}
+	if len(meta) == 0 {
+		return nil
+	}
+	return meta
 }

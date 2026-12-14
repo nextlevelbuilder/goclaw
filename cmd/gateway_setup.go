@@ -26,7 +26,6 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/store/pg"
 	"github.com/nextlevelbuilder/goclaw/internal/tools"
 	"github.com/nextlevelbuilder/goclaw/internal/tracing"
-	"github.com/nextlevelbuilder/goclaw/internal/tts"
 	"github.com/nextlevelbuilder/goclaw/pkg/browser"
 	"github.com/nextlevelbuilder/goclaw/pkg/protocol"
 )
@@ -34,7 +33,7 @@ import (
 // setupToolRegistry creates the tool registry and registers all tools.
 // Returns the registry, exec approval manager, MCP manager, sandbox manager,
 // browser manager (caller must defer Close), web fetch tool, TTS tool,
-// permission policy engine, tool policy engine, data directory, and resolved agent defaults.
+// permission policy engine, tool policy engine, data directory, resolved agent defaults, and startup error.
 func setupToolRegistry(
 	cfg *config.Config,
 	workspace string,
@@ -52,24 +51,22 @@ func setupToolRegistry(
 	toolPE *tools.PolicyEngine,
 	dataDir string,
 	agentCfg config.AgentDefaults,
+	err error,
 ) {
+	// Check configured isolation before allocating tools or other resources.
+	if sbCfg := cfg.Agents.Defaults.Sandbox; sbCfg != nil && sbCfg.Mode != "" && sbCfg.Mode != "off" {
+		if probeErr := sandbox.CheckDockerAvailable(context.Background()); probeErr != nil {
+			err = fmt.Errorf("sandbox mode %q unavailable: %w", sbCfg.Mode, probeErr)
+			return
+		}
+		resolved := sbCfg.ToSandboxConfig()
+		sandboxMgr = sandbox.NewDockerManager(resolved)
+		slog.Info("sandbox enabled", "mode", string(resolved.Mode), "image", resolved.Image, "scope", string(resolved.Scope))
+	}
+
 	// Create tool registry with all tools
 	toolsReg = tools.NewRegistry()
 	agentCfg = cfg.ResolveAgent("default")
-
-	// Sandbox manager (optional — routes tools through Docker containers)
-	if sbCfg := cfg.Agents.Defaults.Sandbox; sbCfg != nil && sbCfg.Mode != "" && sbCfg.Mode != "off" {
-		if err := sandbox.CheckDockerAvailable(context.Background()); err != nil {
-			slog.Warn("sandbox disabled: Docker not available",
-				"configured_mode", sbCfg.Mode,
-				"error", err,
-			)
-		} else {
-			resolved := sbCfg.ToSandboxConfig()
-			sandboxMgr = sandbox.NewDockerManager(resolved)
-			slog.Info("sandbox enabled", "mode", string(resolved.Mode), "image", resolved.Image, "scope", string(resolved.Scope))
-		}
-	}
 
 	// Register file tools + exec tool (with sandbox routing via FsBridge if enabled)
 	if sandboxMgr != nil {
@@ -101,7 +98,7 @@ func setupToolRegistry(
 		}
 		if cfg.Tools.Browser.RemoteURL != "" {
 			opts = append(opts, browser.WithRemoteURL(cfg.Tools.Browser.RemoteURL))
-			slog.Info("browser tool enabled", "remote", cfg.Tools.Browser.RemoteURL, "backend", cfg.Tools.Browser.Backend)
+			slog.Info("browser tool enabled", "remote", browser.RedactRemoteURL(cfg.Tools.Browser.RemoteURL), "backend", cfg.Tools.Browser.Backend)
 		} else {
 			opts = append(opts, browser.WithHeadless(cfg.Tools.Browser.Headless))
 			slog.Info("browser tool enabled", "headless", cfg.Tools.Browser.Headless)
@@ -137,22 +134,18 @@ func setupToolRegistry(
 
 	// Audio system: build Manager first so Music/SFX providers are registered
 	// before the create_audio tool is constructed.
-	ttsMgr := setupTTS(cfg)
-	if ttsMgr == nil {
-		ttsMgr = tts.NewManager(tts.ManagerConfig{})
-	}
-	setupAudioExtras(cfg, ttsMgr)      // Phase 3: registers Music + SFX providers.
-	audio.BridgeLegacySTT(ttsMgr, cfg) // Phase 4: bridge per-channel STTProxyURL → channel-scoped providers.
-	audioMgr = ttsMgr                  // expose to caller for channel STT wiring (Phase 5)
+	ttsMgr := buildAudioManager(cfg)
+	audioMgr = ttsMgr // expose to caller for channel STT wiring (Phase 5)
 
 	// Audio generation tool — backed by audio.Manager (Music + SFX).
 	toolsReg.Register(tools.NewCreateAudioTool(ttsMgr))
 
 	ttsTool = tools.NewTtsTool(ttsMgr)
 	toolsReg.Register(ttsTool)
-	if ttsMgr.HasProviders() {
-		slog.Info("tts enabled", "provider", ttsMgr.PrimaryProvider(), "auto", string(ttsMgr.AutoMode()))
-	}
+	// Debug only: DB secrets and system_configs are not applied yet, so this
+	// provider can differ from the one the gateway runs with. The authoritative
+	// line is logged after the manager is rebuilt in cmd/gateway.go.
+	slog.Debug("tts manager built from config file", "provider", ttsMgr.PrimaryProvider(), "auto", string(ttsMgr.AutoMode()))
 
 	// Tool rate limiting (per session, sliding window)
 	if cfg.Tools.RateLimitPerHour > 0 {

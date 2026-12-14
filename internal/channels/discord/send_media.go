@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"unicode/utf8"
 
 	"github.com/bwmarrin/discordgo"
 
@@ -60,7 +61,11 @@ func (c *Channel) sendMediaMessage(channelID string, content string, mediaList [
 	// Attach text content if provided (Discord limit: 2000 chars for message with files).
 	if content != "" {
 		if len(content) > 2000 {
-			content = content[:2000]
+			cut := 2000
+			for cut > 0 && !utf8.RuneStart(content[cut]) {
+				cut--
+			}
+			content = content[:cut]
 		}
 		msg.Content = content
 	}

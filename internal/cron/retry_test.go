@@ -151,3 +151,17 @@ func TestDefaultRetryConfig(t *testing.T) {
 		t.Errorf("expected 30s max, got %v", cfg.MaxDelay)
 	}
 }
+
+func TestBackoffWithJitter_LargeAttemptDoesNotOverflow(t *testing.T) {
+	base := 2 * time.Second
+	max := 30 * time.Second
+
+	// 2s << 33 no longer fits in a time.Duration, so the delay must still be
+	// the capped ~30s and never zero or negative.
+	for _, attempt := range []int{33, 40, 63, 64, 100} {
+		d := backoffWithJitter(base, max, attempt)
+		if d < 22500*time.Millisecond || d > 37500*time.Millisecond {
+			t.Errorf("attempt %d: expected capped at ~30s, got %v", attempt, d)
+		}
+	}
+}

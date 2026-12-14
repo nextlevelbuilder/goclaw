@@ -21,6 +21,12 @@ docker compose -f docker-compose.yml -f docker-compose.postgres.yml -f docker-co
 
 Set `GOCLAW_BROWSER_BACKEND=chrome|lightpanda` to pick the backend explicitly. If unset, goclaw probes `/json/version` on the remote and auto-detects from the `Browser` field.
 
+### Hosted browser endpoints
+
+Set `GOCLAW_BROWSER_REMOTE_URL` to the complete browser-level WebSocket endpoint provided by the host. GoClaw uses a `ws://` or `wss://` URL with a non-root path or query directly. A bare origin keeps the existing `/json/version` discovery flow. Direct endpoints default to Chrome. Set `GOCLAW_BROWSER_BACKEND=lightpanda` explicitly when using a direct Lightpanda endpoint.
+
+Keep an authenticated endpoint in the environment or protected configuration. GoClaw leaves these endpoints out of plain-text system settings and displays only the origin in startup logs and browser status. The hosted service retains control of the browser lifecycle.
+
 ## Compatibility matrix
 
 | Feature | Chrome | Lightpanda | Notes |

@@ -43,6 +43,7 @@ type Lane struct {
 	active      atomic.Int64  // active (running) requests count
 	ctx         context.Context
 	cancel      context.CancelFunc
+	mu          sync.Mutex // serializes worker registration with shutdown
 	wg          sync.WaitGroup
 }
 
@@ -73,39 +74,56 @@ func NewLane(name string, concurrency int) *Lane {
 // Submit runs fn in the lane, blocking until a worker slot is available
 // or ctx is cancelled. Returns immediately if the lane is shut down.
 func (l *Lane) Submit(ctx context.Context, fn func()) error {
+	if err := l.acquire(ctx); err != nil {
+		return err
+	}
+	go func() {
+		defer l.release()
+		fn()
+	}()
+	return nil
+}
+
+func (l *Lane) acquire(ctx context.Context) error {
 	l.pending.Add(1)
 	defer l.pending.Add(-1)
 
-	// Wait for a semaphore token or cancellation
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-l.ctx.Done():
 		return context.Canceled
-	case token, ok := <-l.sem:
-		if !ok {
-			return context.Canceled
-		}
-
-		l.active.Add(1)
-		l.wg.Add(1)
-
-		go func() {
-			defer func() {
-				l.active.Add(-1)
-				l.wg.Done()
-				l.sem <- token // return token
-			}()
-			fn()
-		}()
-
-		return nil
+	case <-l.sem:
 	}
+
+	// Cancellation and a free slot can both be ready. Register the worker
+	// before Stop starts waiting, or return the unused slot.
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		l.sem <- struct{}{}
+		return err
+	}
+	if l.ctx.Err() != nil {
+		l.sem <- struct{}{}
+		return context.Canceled
+	}
+	l.active.Add(1)
+	l.wg.Add(1)
+	return nil
+}
+
+func (l *Lane) release() {
+	l.active.Add(-1)
+	l.sem <- struct{}{}
+	l.wg.Done()
 }
 
 // Stop drains the lane and waits for active work to complete.
 func (l *Lane) Stop() {
+	l.mu.Lock()
 	l.cancel()
+	l.mu.Unlock()
 	l.wg.Wait()
 }
 

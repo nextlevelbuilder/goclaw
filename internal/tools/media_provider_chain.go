@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -197,6 +198,10 @@ func ExecuteWithChain(
 		// Inject resolved provider type and the raw provider object into params so
 		// callProvider can route correctly. Clone params to avoid mutating entry config.
 		resolvedType := ResolveProviderType(p)
+		if resolvedType == "minimax" && isMinimaxH3Image(entry.Model) {
+			entry.Timeout = max(entry.Timeout, 600)
+			entry.MaxRetries = 1
+		}
 		callParams := make(map[string]any, len(entry.Params)+2)
 		maps.Copy(callParams, entry.Params)
 		callParams["_provider_type"] = resolvedType
@@ -221,6 +226,12 @@ func ExecuteWithChain(
 			}
 
 			lastErr = callErr
+
+			// A submitted H3 generation can complete and be billed after a disconnect.
+			// Retrying or falling through to another provider could generate twice.
+			if errors.Is(callErr, errMinimaxH3Submitted) {
+				return nil, callErr
+			}
 
 			// A budget refusal is a decision about this payload, not a sick
 			// provider: falling through would hand the same bytes to the next
@@ -424,7 +435,10 @@ func providerTypeFromName(name string) string {
 		return "openrouter"
 	case name == "minimax" || strings.HasPrefix(name, "minimax"):
 		return "minimax"
-	case name == "alibaba" || name == "dashscope" || name == "bailian":
+	case name == "alibaba" || strings.HasPrefix(name, "alibaba-") ||
+		name == "dashscope" || strings.HasPrefix(name, "dashscope-") ||
+		name == "bailian" || strings.HasPrefix(name, "bailian-") ||
+		name == "alicloud" || strings.HasPrefix(name, "alicloud-"):
 		return "dashscope"
 	case name == "openai" || strings.HasPrefix(name, "openai-"):
 		return "openai"

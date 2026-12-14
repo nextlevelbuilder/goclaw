@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -72,19 +73,28 @@ type RunContext struct {
 // Manager manages all registered channels, handling their lifecycle
 // and routing outbound messages to the correct channel.
 type Manager struct {
-	channels         map[string]Channel
-	health           map[string]ChannelHealth
-	bus              *bus.MessageBus
-	runs             sync.Map // runID string → *RunContext
-	mediaClaims      sync.Map // temp media path → struct{}, in-flight dispatch claims
-	dispatchTask     *asyncTask
-	mu               sync.RWMutex
-	contactCollector *store.ContactCollector
-	systemMessages   *systemmessages.Resolver
+	channels            map[string]Channel
+	health              map[string]ChannelHealth
+	bus                 *bus.MessageBus
+	runs                sync.Map // runID string → *RunContext
+	mediaClaims         sync.Map // temp media path → struct{}, in-flight dispatch claims
+	dispatchTask        *asyncTask
+	drainEnqueueTimeout time.Duration // overrides defaultOutboundDrainEnqueueTimeout when > 0
+	mu                  sync.RWMutex
+	contactCollector    *store.ContactCollector
+	systemMessages      *systemmessages.Resolver
 }
 
 type asyncTask struct {
 	cancel context.CancelFunc
+	drain  chan struct{}
+	done   chan struct{}
+	stats  *drainStats
+}
+
+type drainStats struct {
+	activeSends atomic.Int64
+	dropped     atomic.Int64
 }
 
 // NewManager creates a new channel manager.
@@ -106,8 +116,14 @@ func (m *Manager) StartAll(ctx context.Context) error {
 
 	// Always start the outbound dispatcher — channels may be added later via Reload().
 	dispatchCtx, cancel := context.WithCancel(ctx)
-	m.dispatchTask = &asyncTask{cancel: cancel}
-	go m.dispatchOutbound(dispatchCtx)
+	drain := make(chan struct{})
+	done := make(chan struct{})
+	stats := &drainStats{}
+	m.dispatchTask = &asyncTask{cancel: cancel, drain: drain, done: done, stats: stats}
+	go func() {
+		defer close(done)
+		m.dispatchOutboundWithDrain(dispatchCtx, drain, stats)
+	}()
 
 	if len(m.channels) == 0 {
 		slog.Warn("no channels enabled")
@@ -137,14 +153,50 @@ func (m *Manager) StartAll(ctx context.Context) error {
 // StopAll gracefully stops all channels and the outbound dispatch loop.
 func (m *Manager) StopAll(ctx context.Context) error {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-
 	slog.Info("stopping all channels")
+	task := m.dispatchTask
+	m.dispatchTask = nil
+	m.mu.Unlock()
 
-	if m.dispatchTask != nil {
-		m.dispatchTask.cancel()
-		m.dispatchTask = nil
+	// Signal drain first WITHOUT cancelling dispatchCtx yet, so an in-flight
+	// channel.Send keeps its live context while already-queued bus messages are
+	// flushed to shards. Escalate to cancel only if drain exceeds its budget or
+	// the caller cancels ctx. Mutex must not be held here because deliverOutbound
+	// acquires m.mu.RLock().
+	if task != nil {
+		if task.drain != nil {
+			close(task.drain)
+		} else {
+			task.cancel()
+		}
+		if task.done != nil {
+			timer := time.NewTimer(outboundShutdownSendTimeout + 5*time.Second)
+			defer timer.Stop()
+			select {
+			case <-task.done:
+				if task.stats != nil {
+					slog.Info("outbound dispatcher drain completed",
+						"dropped", task.stats.dropped.Load())
+				}
+			case <-timer.C:
+				var queuesRemaining, dropped int64
+				if task.stats != nil {
+					queuesRemaining = task.stats.activeSends.Load()
+					dropped = task.stats.dropped.Load()
+				}
+				slog.Warn("outbound dispatcher drain timed out; cancelling in-flight sends",
+					"queues_remaining", queuesRemaining, "dropped", dropped)
+				task.cancel()
+				<-task.done
+			case <-ctx.Done():
+				task.cancel()
+			}
+		}
+		task.cancel()
 	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
 	for name, channel := range m.channels {
 		slog.Info("stopping channel", "channel", name)

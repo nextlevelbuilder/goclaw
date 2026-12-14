@@ -133,6 +133,30 @@ func TestDoDownload_JSONErrorResponse(t *testing.T) {
 	}
 }
 
+// A .json attachment is served as application/json; it must come back intact.
+func TestDoDownload_JSONFile(t *testing.T) {
+	for _, body := range []string{`{"a":1}`, `[1,2,3]`, `{"code":0,"items":[]}`} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == tokenEndpoint {
+				io.WriteString(w, `{"code":0,"msg":"ok","tenant_access_token":"tok","expire":7200}`)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			io.WriteString(w, body)
+		}))
+
+		c := NewLarkClient("app", "secret", srv.URL)
+		data, _, err := c.doDownload(context.Background(), "/download/file_json")
+		srv.Close()
+		if err != nil {
+			t.Fatalf("doDownload(%s) error: %v", body, err)
+		}
+		if string(data) != body {
+			t.Errorf("data mismatch: got %q, want %q", data, body)
+		}
+	}
+}
+
 func TestDoDownload_NoContentDisposition(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == tokenEndpoint {

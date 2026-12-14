@@ -210,7 +210,7 @@ func (c *Channel) handleTextMessage(msg *zaloMessage) {
 	}
 
 	// DM policy enforcement (Zalo is DM-only)
-	if !c.checkDMPolicy(ctx, senderID, chatID) {
+	if !c.checkDMPolicy(ctx, senderID, chatID, msg.From.Username) {
 		return
 	}
 
@@ -229,6 +229,10 @@ func (c *Channel) handleTextMessage(msg *zaloMessage) {
 		"message_id": msg.MessageID,
 		"platform":   "zalo",
 	}
+	if msg.From.Username != "" {
+		// Read by the gateway consumer to fill channel_contacts.display_name.
+		metadata["display_name"] = msg.From.Username
+	}
 
 	c.HandleAuthorizedMessage(senderID, chatID, content, nil, metadata, "direct")
 }
@@ -246,7 +250,7 @@ func (c *Channel) handleImageMessage(msg *zaloMessage) {
 		chatID = senderID
 	}
 
-	if !c.checkDMPolicy(ctx, senderID, chatID) {
+	if !c.checkDMPolicy(ctx, senderID, chatID, msg.From.Username) {
 		return
 	}
 
@@ -287,19 +291,25 @@ func (c *Channel) handleImageMessage(msg *zaloMessage) {
 		"message_id": msg.MessageID,
 		"platform":   "zalo",
 	}
+	if msg.From.Username != "" {
+		// Read by the gateway consumer to fill channel_contacts.display_name.
+		metadata["display_name"] = msg.From.Username
+	}
 
 	c.HandleAuthorizedMessage(senderID, chatID, content, media, metadata, "direct")
 }
 
 // --- DM Policy ---
 
-func (c *Channel) checkDMPolicy(ctx context.Context, senderID, chatID string) bool {
+// displayName is the sender's Zalo display name; it is stored with a pairing
+// request so the Nodes page can show who is asking.
+func (c *Channel) checkDMPolicy(ctx context.Context, senderID, chatID, displayName string) bool {
 	result := c.CheckDMPolicy(ctx, senderID, c.dmPolicy)
 	switch result {
 	case channels.PolicyAllow:
 		return true
 	case channels.PolicyNeedsPairing:
-		c.sendPairingReply(ctx, senderID, chatID)
+		c.sendPairingReply(ctx, senderID, chatID, displayName)
 		return false
 	default:
 		slog.Debug("zalo message rejected by policy", "sender_id", senderID, "policy", c.dmPolicy)
@@ -307,7 +317,7 @@ func (c *Channel) checkDMPolicy(ctx context.Context, senderID, chatID string) bo
 	}
 }
 
-func (c *Channel) sendPairingReply(ctx context.Context, senderID, chatID string) {
+func (c *Channel) sendPairingReply(ctx context.Context, senderID, chatID, displayName string) {
 	ps := c.PairingService()
 	if ps == nil {
 		return
@@ -317,7 +327,11 @@ func (c *Channel) sendPairingReply(ctx context.Context, senderID, chatID string)
 		return
 	}
 
-	code, err := ps.RequestPairing(ctx, senderID, c.Name(), chatID, "default", nil)
+	var meta map[string]string
+	if displayName != "" {
+		meta = map[string]string{"display_name": displayName}
+	}
+	code, err := ps.RequestPairing(ctx, senderID, c.Name(), chatID, "default", meta)
 	if err != nil {
 		slog.Debug("zalo pairing request failed", "sender_id", senderID, "error", err)
 		return
