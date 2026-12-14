@@ -1,9 +1,12 @@
 package vault
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/nextlevelbuilder/goclaw/internal/providers"
 )
 
 // ============================================================================
@@ -191,3 +194,64 @@ func TestParseClassifyResponse_ZeroIdx(t *testing.T) {
 	}
 }
 
+func TestParseClassifyResponse_LeadingThinkBlock(t *testing.T) {
+	cases := []struct {
+		name    string
+		raw     string
+		wantCtx string
+		wantErr bool
+	}{
+		{
+			name:    "leading think before JSON",
+			raw:     "<think>check candidate 1</think>\n[{\"idx\":1,\"type\":\"reference\",\"ctx\":\"mentions config\"}]",
+			wantCtx: "mentions config",
+		},
+		{
+			name:    "leading think inside json fence",
+			raw:     "```json\n<think>check candidate 1</think>\n[{\"idx\":1,\"type\":\"reference\",\"ctx\":\"mentions config\"}]\n```",
+			wantCtx: "mentions config",
+		},
+		{
+			name:    "think inside JSON string value preserved",
+			raw:     `[{"idx":1,"type":"reference","ctx":"<think>literal</think>"}]`,
+			wantCtx: "<think>literal</think>",
+		},
+		{
+			name:    "unclosed leading think fails parse",
+			raw:     "<think>never closed\n[{\"idx\":1,\"type\":\"reference\",\"ctx\":\"mentions config\"}]",
+			wantErr: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			results, err := parseClassifyResponse(tc.raw, 1)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected error, got %+v", results)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("parseClassifyResponse() error = %v", err)
+			}
+			if len(results) != 1 || results[0].Ctx != tc.wantCtx {
+				t.Fatalf("results = %+v, want ctx %q", results, tc.wantCtx)
+			}
+		})
+	}
+}
+
+func TestEnrichWorker_ChatWithRetry_StripsLeadingThinkBlock(t *testing.T) {
+	prov := &mockClassifyProvider{
+		responses: []string{"<think>summarizing document</think>\nConcise summary."},
+	}
+	w := &EnrichWorker{}
+	got, err := w.chatWithRetry(context.Background(), prov, "vault.batch_summarize", providers.ChatRequest{Model: "stub"})
+	if err != nil {
+		t.Fatalf("chatWithRetry() error = %v", err)
+	}
+	if got != "Concise summary." {
+		t.Fatalf("chatWithRetry() = %q, want %q", got, "Concise summary.")
+	}
+}

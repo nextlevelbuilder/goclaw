@@ -558,7 +558,7 @@ func (w *EnrichWorker) chatWithRetry(ctx context.Context, provider providers.Pro
 			slog.Warn(logPrefix+": truncated", "finish_reason", "length", "model", req.Model, "content_len", len(resp.Content), "max_tokens", req.Options["max_tokens"])
 		}
 		bgalert.ClearProviderError(ctx, w.alertDeps.SystemConfigs)
-		return strings.TrimSpace(resp.Content), nil
+		return stripLeadingThinkBlocks(resp.Content), nil
 	}
 	bgalert.ReportProviderError(ctx, w.alertDeps, "vault_enrich", lastErr)
 	return "", fmt.Errorf("%s exhausted %d retries: %w", logPrefix, enrichMaxRetries, lastErr)

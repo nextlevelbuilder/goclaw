@@ -111,8 +111,9 @@ func (e *Extractor) extractChunk(ctx context.Context, text string) (*ExtractionR
 
 	// Parse JSON response
 	var result ExtractionResult
-	content := strings.TrimSpace(resp.Content)
+	content := stripLeadingThinkBlocks(resp.Content)
 	content = stripCodeBlock(content)
+	content = stripLeadingThinkBlocks(content)
 
 	originalContent := content
 	content = sanitizeJSON(content)
@@ -286,6 +287,26 @@ func mergeResults(a, b *ExtractionResult) *ExtractionResult {
 		result.Relations = append(result.Relations, rel)
 	}
 	return result
+}
+
+// stripLeadingThinkBlocks drops closed <think> blocks that some reasoning
+// models prepend to an otherwise valid JSON object. Only a prefix is removed,
+// so a <think> inside a JSON string value stays. An unclosed block is left
+// unchanged.
+func stripLeadingThinkBlocks(raw string) string {
+	const open = "<think>"
+	const close = "</think>"
+	for {
+		raw = strings.TrimSpace(raw)
+		if !strings.HasPrefix(raw, open) {
+			return raw
+		}
+		end := strings.Index(raw, close)
+		if end < 0 {
+			return raw
+		}
+		raw = raw[end+len(close):]
+	}
 }
 
 // stripCodeBlock removes ```json ... ``` wrapper if present.

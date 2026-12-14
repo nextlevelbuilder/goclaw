@@ -45,14 +45,33 @@ func buildClassifyPrompt(source classifyDoc, candidates []classifyDoc) (system, 
 	return classifySystemPrompt, b.String()
 }
 
+// stripLeadingThinkBlocks drops closed <think> blocks that some reasoning
+// models prepend to text or JSON output. Only a prefix is removed, so a
+// <think> inside a string value stays. An unclosed block is left unchanged.
+func stripLeadingThinkBlocks(raw string) string {
+	const open = "<think>"
+	const close = "</think>"
+	for {
+		raw = strings.TrimSpace(raw)
+		if !strings.HasPrefix(raw, open) {
+			return raw
+		}
+		end := strings.Index(raw, close)
+		if end < 0 {
+			return raw
+		}
+		raw = raw[end+len(close):]
+	}
+}
+
 // parseClassifyResponse parses LLM JSON output into classify results.
 // Uses partial success model: invalid entries filtered silently, error only on total unmarshal failure.
 func parseClassifyResponse(raw string, count int) ([]classifyResult, error) {
-	raw = strings.TrimSpace(raw)
+	raw = stripLeadingThinkBlocks(raw)
 	raw = strings.TrimPrefix(raw, "```json")
 	raw = strings.TrimPrefix(raw, "```")
 	raw = strings.TrimSuffix(raw, "```")
-	raw = strings.TrimSpace(raw)
+	raw = stripLeadingThinkBlocks(raw)
 
 	var results []classifyResult
 	if err := json.Unmarshal([]byte(raw), &results); err != nil {
