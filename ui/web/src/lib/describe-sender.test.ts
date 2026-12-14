@@ -15,6 +15,13 @@ describe("describeSender", () => {
     });
   });
 
+  it("shows the user ID typed at browser login", () => {
+    expect(describeSender("0b6e-uuid", resolve, { user_id: "dragon" })).toEqual({
+      primary: "dragon",
+      secondary: "0b6e-uuid",
+    });
+  });
+
   it("uses the contact name when not merged", () => {
     expect(describeSender("222", resolve)).toEqual({ primary: "Tran B", secondary: "222" });
   });

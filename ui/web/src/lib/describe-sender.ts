@@ -8,7 +8,7 @@ type ContactLike = {
 type Resolver = (id: string) => ContactLike;
 
 export interface SenderDescription {
-  /** What to show first: tenant user ID, then the channel name, then the formatted ID. */
+  /** What to show first: user ID, then the channel name, then the formatted ID. */
   primary: string;
   /** Extra detail, always ending in the raw sender ID; null when primary already shows it. */
   secondary: string | null;
@@ -17,7 +17,8 @@ export interface SenderDescription {
 /**
  * Describe a pairing sender for admins who must find a user again.
  *
- * Order for primary: the tenant user the contact is merged into, then the
+ * Order for primary: the user ID (tenant user the contact is merged into,
+ * else the user ID typed on the login page for a browser pairing), then the
  * name from the channel (contact, else pairing metadata), then the ID.
  * Pairing metadata covers senders who are not paired yet: they have no
  * contact row because contacts are only collected for processed messages.
@@ -32,9 +33,10 @@ export function describeSender(
   const username = contact?.username || metadata?.username;
   const channelName = [name, username && `@${username}`].filter(Boolean).join(" · ");
 
-  if (contact?.tenant_user_id) {
+  const userId = contact?.tenant_user_id || metadata?.user_id;
+  if (userId) {
     return {
-      primary: contact.tenant_user_id,
+      primary: userId,
       secondary: [channelName, senderId].filter(Boolean).join(" · "),
     };
   }

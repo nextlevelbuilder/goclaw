@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -320,7 +321,7 @@ func (r *MethodRouter) handleConnect(ctx context.Context, client *Client, req *p
 
 	// Path 3b: No token, no valid pairing → initiate browser pairing (if service available)
 	if ps != nil && params.Token == "" {
-		code, err := ps.RequestPairing(ctx, client.id, "browser", "", "default", nil)
+		code, err := ps.RequestPairing(ctx, client.id, "browser", "", "default", browserPairingMetadata(params.UserID))
 		if err != nil {
 			slog.Warn("browser pairing request failed", "error", err, "client", client.id)
 			// Fall through to viewer role
@@ -589,4 +590,15 @@ func (r *MethodRouter) handleStatus(ctx context.Context, client *Client, req *pr
 		"clients":    len(r.server.clients),
 		"sessions":   sessionCount,
 	}))
+}
+
+// browserPairingMetadata keeps the user ID typed on the login page with a
+// browser pairing request, so the Nodes page can show who the browser
+// belongs to instead of its random client ID.
+func browserPairingMetadata(userID string) map[string]string {
+	userID = strings.TrimSpace(userID)
+	if userID == "" {
+		return nil
+	}
+	return map[string]string{"user_id": userID}
 }
