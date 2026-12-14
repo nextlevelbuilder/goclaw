@@ -94,7 +94,7 @@ func (e *PipUpdateExecutor) Update(ctx context.Context, name, toVersion string, 
 // ClassifyPipStderr); stdout is captured and discarded. Command-level
 // WaitDelay mirrors the previous inline exec.
 func runPipUpdateCommand(ctx context.Context, args []string) (stderr string, runErr error) {
-	cmd := exec.CommandContext(ctx, pipBinary, args...)
+	cmd := exec.CommandContext(ctx, pipExecutable(), args...)
 	cmd.WaitDelay = 2 * time.Second
 	var outBuf, errBuf bytes.Buffer
 	cmd.Stdout = &outBuf

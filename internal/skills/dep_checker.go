@@ -88,18 +88,12 @@ func CheckSkillDeps(m *SkillManifest) (bool, []string) {
 }
 
 // lookPathForDependency resolves a runtime dependency name to its executable
-// path. Windows commonly exposes the Python 3 interpreter as `python`, while
-// Unix distributions conventionally use `python3`; treat those names as
-// aliases so a Windows host without a `python3` shim still reports the
-// interpreter as present.
+// path, accepting the platform aliases defined by runtimeBinaryCandidates
+// (python3 -> python and pip3 -> pip on Windows). Keeping the alias table in one
+// place stops this lookup and CheckRuntimes from disagreeing about whether a
+// runtime is installed.
 func lookPathForDependency(name string) (string, error) {
-	if name == "python3" && runtime.GOOS == "windows" {
-		if path, err := exec.LookPath("python3"); err == nil {
-			return path, nil
-		}
-		return exec.LookPath("python")
-	}
-	return exec.LookPath(name)
+	return resolveRuntimeBinary(name, runtime.GOOS, exec.LookPath)
 }
 
 // pythonCommand returns the absolute path of the Python 3 interpreter,
@@ -115,10 +109,7 @@ func pythonCommand() (string, error) {
 // historical "python3" name is kept so the probe still runs and surfaces the
 // real execution error.
 func pythonProbeCommand() string {
-	if python, err := pythonCommand(); err == nil {
-		return python
-	}
-	return "python3"
+	return probeCommand("python3", runtime.GOOS, exec.LookPath)
 }
 
 // checkPythonPackages checks which Python import names are importable.

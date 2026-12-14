@@ -118,3 +118,31 @@ func TestExecute_WindowsSkillExemptionAllowsLegitimate(t *testing.T) {
 		})
 	}
 }
+
+// TestExecute_WindowsAmbiguousQuotingNotExempted pins the fail-closed rule from
+// the ambiguous-quoting fix: when parseWindowsCommandWords cannot reason about a
+// command (here cmd.exe variable expansion), the whitespace fallback must not
+// grant a path exemption. Without that gate the only deny-matching field is the
+// exempt skill path, so the command would be allowed and %GOCLAW_EXEC_SECRET_FILE%
+// would expand to the denied config file.
+func TestExecute_WindowsAmbiguousQuotingNotExempted(t *testing.T) {
+	tool, ctx, dataDir, skillDir := newWindowsProductionExecTool(t)
+	readme := filepath.Join(skillDir, "readme.txt")
+	t.Setenv("GOCLAW_EXEC_SECRET_FILE", filepath.Join(dataDir, "config.json"))
+
+	cases := map[string]string{
+		"percent_expansion": "type " + readme + " %GOCLAW_EXEC_SECRET_FILE%",
+		"bang_expansion":    "type " + readme + " !GOCLAW_EXEC_SECRET_FILE!",
+	}
+	for name, cmd := range cases {
+		t.Run(name, func(t *testing.T) {
+			result := tool.Execute(ctx, map[string]any{"command": cmd})
+			if strings.Contains(result.ForLLM, windowsExecSecret) {
+				t.Fatalf("ambiguous command leaked protected content: %q\noutput: %s", cmd, result.ForLLM)
+			}
+			if !strings.Contains(result.ForLLM, "command denied by safety policy") {
+				t.Fatalf("ambiguous command %q was not denied: %s", cmd, result.ForLLM)
+			}
+		})
+	}
+}

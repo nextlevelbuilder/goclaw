@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os/exec"
+	"runtime"
 	"time"
 )
 
@@ -16,6 +17,18 @@ var pipBinary = "pip3"
 
 // pipLookPath is exec.LookPath by default; tests override to simulate pip3-absent systems.
 var pipLookPath = exec.LookPath
+
+// pipExecutable returns the pip command to invoke. pipBinary stays the canonical
+// name (and the test hook); on Windows hosts that only install pip.exe the
+// canonical pip3 name does not resolve, so fall back to the platform alias the
+// runtime readiness check already accepts. When nothing resolves, pipBinary is
+// returned unchanged so the command fails exactly as it did before.
+func pipExecutable() string {
+	if path, err := resolveRuntimeBinary(pipBinary, runtime.GOOS, pipLookPath); err == nil {
+		return path
+	}
+	return pipBinary
+}
 
 // PipUpdateChecker implements UpdateChecker for the "pip" source.
 // It enumerates outdated packages via `pip3 list --outdated --format json`.
@@ -39,8 +52,8 @@ func (c *PipUpdateChecker) Source() string { return "pip" }
 func (c *PipUpdateChecker) Check(ctx context.Context, knownETags map[string]string) UpdateCheckResult {
 	start := time.Now()
 
-	if _, err := pipLookPath(pipBinary); err != nil {
-		slog.Info("package.update.pip.unavailable", "reason", "pip3 not found")
+	if _, err := pipLookPath(pipExecutable()); err != nil {
+		slog.Info("package.update.pip.unavailable", "reason", "pip not found")
 		return UpdateCheckResult{Source: "pip", Available: false}
 	}
 
@@ -120,7 +133,7 @@ func (c *PipUpdateChecker) runOutdated(ctx context.Context, includePre bool) ([]
 		args = append(args, "--pre")
 	}
 
-	cmd := exec.CommandContext(cctx, pipBinary, args...)
+	cmd := exec.CommandContext(cctx, pipExecutable(), args...)
 	cmd.WaitDelay = 2 * time.Second
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
