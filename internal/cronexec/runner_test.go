@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func TestRun_StdoutOK(t *testing.T) {
@@ -138,5 +139,33 @@ func TestRun_StdoutPreferredOverStderr(t *testing.T) {
 	}
 	if !strings.Contains(res.Summary, "stdout:") || !strings.Contains(res.Summary, "stderr:") {
 		t.Errorf("summary should label both streams, got %q", res.Summary)
+	}
+}
+
+func TestTruncate_UTF8Boundary(t *testing.T) {
+	// Vietnamese characters (3 bytes each in UTF-8: "ế" = 0xe1 0xba 0xbf).
+	vi := strings.Repeat("ế", 200) // 600 bytes; 500 % 3 == 2 (mid-rune)
+	got := truncate(vi, 500)
+	if !utf8.ValidString(got) {
+		t.Fatalf("truncate produced invalid UTF-8: %q", got)
+	}
+	if !strings.HasSuffix(got, "...[truncated]") {
+		t.Errorf("expected truncation suffix, got %q", got)
+	}
+	prefix := strings.TrimSuffix(got, "...[truncated]")
+	if len(prefix) > 500 {
+		t.Errorf("truncated prefix len = %d, want <= 500", len(prefix))
+	}
+	if len(prefix) != 498 {
+		t.Errorf("truncated prefix len = %d, want 498 (166 complete 3-byte runes)", len(prefix))
+	}
+
+	// commandError with >500-byte Vietnamese stderr must return valid UTF-8.
+	err := commandError("", 1, vi)
+	if err == nil {
+		t.Fatal("expected non-nil error")
+	}
+	if !utf8.ValidString(err.Error()) {
+		t.Fatalf("commandError produced invalid UTF-8: %q", err.Error())
 	}
 }
