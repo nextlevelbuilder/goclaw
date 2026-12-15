@@ -8,8 +8,11 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/channels"
 )
 
+// formatAgentError maps a failed run to a short fixed sentence.
 // Matching TS pi-embedded-helpers/errors.ts error classification.
-// Never expose raw JSON/API payloads to the user.
+// Never expose raw JSON, provider payloads, credentials, or stack traces.
+// Callers log the original error. Internal and external channels both receive
+// this sentence; cancellations stay empty at the call site.
 func formatAgentError(err error) string {
 	raw := err.Error()
 	lower := strings.ToLower(raw)
@@ -31,8 +34,19 @@ func formatAgentError(err error) string {
 		return "⚠️ Session history conflict — please try again. If this persists, use /new to start a fresh session."
 	}
 
-	// 4. Rate limit
-	if containsAny(lower, "rate limit", "rate_limit", "too many requests", "429", "quota exceeded", "resource_exhausted", "usage limit") {
+	// 4. Rate limit, including a hard account usage cap (usage_limit_reached).
+	// The provider type uses an underscore, so a space-only match misses it
+	// when the error text has no HTTP status.
+	if containsAny(lower,
+		"rate limit",
+		"rate_limit",
+		"too many requests",
+		"429",
+		"quota exceeded",
+		"resource_exhausted",
+		"usage limit", // prose form
+		"usage_limit", // provider type, e.g. usage_limit_reached
+	) {
 		return "⚠️ API rate limit reached. Please try again later."
 	}
 
@@ -75,33 +89,11 @@ func isContextOverflowError(lower string) bool {
 		"input is too long",         // DashScope
 		"token limit",
 		"too many tokens",
-		"请求输入过长",       // Chinese generic
-		"超出最大长度限制",     // Chinese Qwen
-		"上下文长度",        // Chinese context length
+		"请求输入过长",   // Chinese generic
+		"超出最大长度限制", // Chinese Qwen
+		"上下文长度",    // Chinese context length
 	) || (strings.Contains(lower, "context") &&
 		containsAny(lower, "overflow", "too large", "too long", "limit", "exceeded"))
-}
-
-// isExternalChannel reports whether a channel type serves end users on a
-// public-facing platform (Facebook, Telegram, etc.). Internal error details
-// must not be forwarded to these channels — the caller publishes an empty
-// outbound instead so placeholders get cleaned up without leaking technical
-// error text to end users. Internal types ("ws", "") return false.
-func isExternalChannel(channelType string) bool {
-	switch channelType {
-	case channels.TypeFacebook,
-		channels.TypeTelegram,
-		channels.TypeDiscord,
-		channels.TypeFeishu,
-		channels.TypeWhatsApp,
-		channels.TypeZaloOA,
-		channels.TypeZaloPersonal,
-		channels.TypePancake,
-		channels.TypeSlack,
-		channels.TypeMattermost:
-		return true
-	}
-	return false
 }
 
 // isMessageFormatError checks for tool_use/tool_result mismatch, role ordering,
