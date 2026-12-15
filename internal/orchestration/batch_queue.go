@@ -13,6 +13,7 @@ type BatchQueue[T any] struct {
 type batchQueueState[T any] struct {
 	mu      sync.Mutex
 	running bool
+	retired bool
 	entries []T
 }
 
@@ -20,16 +21,22 @@ type batchQueueState[T any] struct {
 // Returns isProcessor=true if the caller is the first goroutine and must
 // run the processing loop (Drain → process → TryFinish).
 func (bq *BatchQueue[T]) Enqueue(key string, entry T) bool {
-	v, _ := bq.queues.LoadOrStore(key, &batchQueueState[T]{})
-	q := v.(*batchQueueState[T])
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	q.entries = append(q.entries, entry)
-	if q.running {
-		return false
+	for {
+		v, _ := bq.queues.LoadOrStore(key, &batchQueueState[T]{})
+		q := v.(*batchQueueState[T])
+		q.mu.Lock()
+		// TryFinish may have removed this queue while we waited for its lock.
+		// Retry against the current queue so Drain can see the entry.
+		if q.retired {
+			q.mu.Unlock()
+			continue
+		}
+		q.entries = append(q.entries, entry)
+		isProcessor := !q.running
+		q.running = true
+		q.mu.Unlock()
+		return isProcessor
 	}
-	q.running = true
-	return true
 }
 
 // Drain atomically takes all pending entries from the queue.
@@ -62,6 +69,7 @@ func (bq *BatchQueue[T]) TryFinish(key string) bool {
 		return false // more work arrived
 	}
 	q.running = false
-	bq.queues.Delete(key)
+	q.retired = true
+	bq.queues.CompareAndDelete(key, q)
 	return true
 }

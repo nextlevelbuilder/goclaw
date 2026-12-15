@@ -86,6 +86,7 @@ func TestBatchQueue_ConcurrentEnqueue(t *testing.T) {
 	const n = 100
 	var wg sync.WaitGroup
 	processors := 0
+	processorID := -1
 	var mu sync.Mutex
 
 	for i := range n {
@@ -95,6 +96,7 @@ func TestBatchQueue_ConcurrentEnqueue(t *testing.T) {
 			if bq.Enqueue("key", v) {
 				mu.Lock()
 				processors++
+				processorID = v
 				mu.Unlock()
 			}
 		}(i)
@@ -106,7 +108,50 @@ func TestBatchQueue_ConcurrentEnqueue(t *testing.T) {
 	}
 	entries := bq.Drain("key")
 	if len(entries) != n {
-		t.Errorf("expected %d entries, got %d", n, len(entries))
+		t.Fatalf("expected %d entries, got %d", n, len(entries))
+	}
+	if entries[0] != processorID {
+		t.Errorf("first entry %d belongs to a different producer than processor %d", entries[0], processorID)
+	}
+}
+
+func TestBatchQueue_EnqueueDuringFinish(t *testing.T) {
+	// A completion can arrive while the previous processor is retiring the queue.
+	// Whichever producer owns the next batch must be able to drain every entry.
+	var bq BatchQueue[int]
+	const workers, perWorker = 8, 500
+	start := make(chan struct{})
+	var drained [workers][]int
+	var wg sync.WaitGroup
+	for worker := range workers {
+		wg.Go(func() {
+			<-start
+			for i := range perWorker {
+				if !bq.Enqueue("session", worker*perWorker+i) {
+					continue
+				}
+				for {
+					drained[worker] = append(drained[worker], bq.Drain("session")...)
+					if bq.TryFinish("session") {
+						break
+					}
+				}
+			}
+		})
+	}
+	close(start)
+	wg.Wait()
+
+	seen := make([]int, workers*perWorker)
+	for _, entries := range drained {
+		for _, id := range entries {
+			seen[id]++
+		}
+	}
+	for id, count := range seen {
+		if count != 1 {
+			t.Fatalf("entry %d drained %d times, want exactly once", id, count)
+		}
 	}
 }
 
