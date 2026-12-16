@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -68,6 +69,15 @@ type PendingRequest struct {
 	ResultCh   chan RunOutcome
 	EnqueuedAt time.Time       // timestamp when enqueued, used for stale message detection
 	Ctx        context.Context // the Enqueue caller's context; the run derives from it, wherever it is started from
+
+	stopWatchingCancellation func() bool // active only while the request is pending
+}
+
+// completePending resolves a request that will never start, with sq.mu held.
+func (p *PendingRequest) completePending(err error) {
+	p.stopWatchingCancellation()
+	p.ResultCh <- RunOutcome{Err: err}
+	close(p.ResultCh)
 }
 
 // RunOutcome is the result of a scheduled agent run.
@@ -176,6 +186,14 @@ func (sq *SessionQueue) Enqueue(ctx context.Context, req agent.RunRequest) <-cha
 
 	sq.mu.Lock()
 	defer sq.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		outcome <- RunOutcome{Err: err}
+		close(outcome)
+		return outcome
+	}
+	pending.stopWatchingCancellation = context.AfterFunc(ctx, func() {
+		sq.cancelPending(pending)
+	})
 
 	switch sq.config.Mode {
 	case QueueModeInterrupt:
@@ -186,13 +204,24 @@ func (sq *SessionQueue) Enqueue(ctx context.Context, req agent.RunRequest) <-cha
 		}
 		sq.activeOrder = nil
 		// Clear existing queue and enqueue this one
-		sq.drainQueue(RunOutcome{Err: context.Canceled})
+		sq.drainQueue(context.Canceled)
 		sq.queue = append(sq.queue, pending)
 		if sq.hasCapacity() {
 			sq.scheduleNext()
 		}
 
 	default: // queue, followup
+		// Cancellation callbacks run asynchronously. A new sender can
+		// acquire the lock first, so reclaim capacity before dropping work.
+		if len(sq.queue) >= sq.config.Cap {
+			sq.queue = slices.DeleteFunc(sq.queue, func(p *PendingRequest) bool {
+				if err := p.Ctx.Err(); err != nil {
+					p.completePending(err)
+					return true
+				}
+				return false
+			})
+		}
 		if len(sq.queue) >= sq.config.Cap {
 			sq.applyDropPolicy(pending)
 		} else {
@@ -205,6 +234,17 @@ func (sq *SessionQueue) Enqueue(ctx context.Context, req agent.RunRequest) <-cha
 	}
 
 	return outcome
+}
+
+// cancelPending only completes requests that still belong to the pending queue.
+// Once dequeued, the run owns cancellation and delivery through its derived context.
+func (sq *SessionQueue) cancelPending(pending *PendingRequest) {
+	sq.mu.Lock()
+	defer sq.mu.Unlock()
+	if i := slices.Index(sq.queue, pending); i >= 0 {
+		sq.queue = slices.Delete(sq.queue, i, i+1)
+		pending.completePending(pending.Ctx.Err())
+	}
 }
 
 // scheduleNext starts the next queued request(s), applying debounce.
@@ -248,10 +288,14 @@ func (sq *SessionQueue) startOne() {
 	// Skip stale messages enqueued before the last /stopall abort cutoff.
 	for len(sq.queue) > 0 {
 		head := sq.queue[0]
+		if err := head.Ctx.Err(); err != nil {
+			sq.queue = sq.queue[1:]
+			head.completePending(err)
+			continue
+		}
 		if !sq.abortCutoffTime.IsZero() && head.EnqueuedAt.Before(sq.abortCutoffTime) {
 			sq.queue = sq.queue[1:]
-			head.ResultCh <- RunOutcome{Err: ErrMessageStale}
-			close(head.ResultCh)
+			head.completePending(ErrMessageStale)
 			slog.Debug("scheduler: skipped stale message",
 				"session", sq.key,
 				"enqueued", head.EnqueuedAt,
@@ -270,6 +314,7 @@ func (sq *SessionQueue) startOne() {
 
 	pending := sq.queue[0]
 	sq.queue = sq.queue[1:]
+	pending.stopWatchingCancellation()
 
 	runID := pending.Req.RunID
 	runCtx, cancel := context.WithCancel(pending.Ctx)
@@ -347,35 +392,31 @@ func (sq *SessionQueue) applyDropPolicy(incoming *PendingRequest) {
 		// Drop the oldest queued message
 		if len(sq.queue) > 0 {
 			old := sq.queue[0]
-			old.ResultCh <- RunOutcome{Err: ErrQueueDropped}
-			close(old.ResultCh)
+			old.completePending(ErrQueueDropped)
 			sq.queue = sq.queue[1:]
 		}
 		sq.queue = append(sq.queue, incoming)
 
 	case DropNew:
 		// Reject the incoming message
-		incoming.ResultCh <- RunOutcome{Err: ErrQueueFull}
-		close(incoming.ResultCh)
+		incoming.completePending(ErrQueueFull)
 
 	default:
 		// Default to drop old
 		if len(sq.queue) > 0 {
 			old := sq.queue[0]
-			old.ResultCh <- RunOutcome{Err: ErrQueueDropped}
-			close(old.ResultCh)
+			old.completePending(ErrQueueDropped)
 			sq.queue = sq.queue[1:]
 		}
 		sq.queue = append(sq.queue, incoming)
 	}
 }
 
-// drainQueue cancels all pending requests with the given outcome.
+// drainQueue cancels all pending requests with the given error.
 // Must be called with sq.mu held.
-func (sq *SessionQueue) drainQueue(outcome RunOutcome) {
+func (sq *SessionQueue) drainQueue(err error) {
 	for _, p := range sq.queue {
-		p.ResultCh <- outcome
-		close(p.ResultCh)
+		p.completePending(err)
 	}
 	sq.queue = nil
 }
@@ -419,7 +460,7 @@ func (sq *SessionQueue) CancelAll() bool {
 		cancelled = true
 	}
 	sq.activeOrder = nil
-	sq.drainQueue(RunOutcome{Err: context.Canceled})
+	sq.drainQueue(context.Canceled)
 	return cancelled
 }
 
@@ -461,5 +502,5 @@ func (sq *SessionQueue) Reset() {
 	}
 	sq.activeRuns = make(map[string]*activeRunEntry)
 	sq.activeOrder = nil
-	sq.drainQueue(RunOutcome{Err: ErrLaneCleared})
+	sq.drainQueue(ErrLaneCleared)
 }
