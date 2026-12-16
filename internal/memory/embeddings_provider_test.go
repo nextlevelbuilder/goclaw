@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -53,6 +54,60 @@ func TestOpenAIEmbeddingProviderUsesBoundedHTTPClient(t *testing.T) {
 	provider := NewOpenAIEmbeddingProvider("test", "key", "http://example.invalid", "model")
 	if provider.httpClient == nil || provider.httpClient.Timeout != 60*time.Second {
 		t.Fatalf("HTTP timeout = %v, want 60s", provider.httpClient)
+	}
+}
+
+func TestOpenAIEmbeddingProviderTimeoutEnvOverride(t *testing.T) {
+	t.Setenv("GOCLAW_EMBEDDING_TIMEOUT_SEC", "120")
+	provider := NewOpenAIEmbeddingProvider("test", "key", "http://example.invalid", "model")
+	if provider.httpClient.Timeout != 120*time.Second {
+		t.Fatalf("HTTP timeout = %v, want 120s from GOCLAW_EMBEDDING_TIMEOUT_SEC", provider.httpClient.Timeout)
+	}
+}
+
+func TestOpenAIEmbeddingProviderRetriesOnServerError(t *testing.T) {
+	var calls int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if atomic.AddInt32(&calls, 1) == 1 {
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"error":"boom"}`))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"data": []map[string]any{{"index": 0, "embedding": []float32{1, 1, 1}}},
+		})
+	}))
+	defer server.Close()
+
+	provider := NewOpenAIEmbeddingProvider("test", "key", server.URL, "model").WithDimensions(3)
+	embeddings, err := provider.Embed(context.Background(), []string{"text"})
+	if err != nil {
+		t.Fatalf("Embed() error = %v, want success after retry", err)
+	}
+	if len(embeddings) != 1 || embeddings[0][0] != 1 {
+		t.Fatalf("embeddings = %v, want [[1 1 1]]", embeddings)
+	}
+	if calls != 2 {
+		t.Fatalf("server calls = %d, want 2 (one 500 + one success)", calls)
+	}
+}
+
+func TestOpenAIEmbeddingProviderNoRetryOnClientError(t *testing.T) {
+	var calls int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		atomic.AddInt32(&calls, 1)
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"bad"}`))
+	}))
+	defer server.Close()
+
+	provider := NewOpenAIEmbeddingProvider("test", "key", server.URL, "model")
+	if _, err := provider.Embed(context.Background(), []string{"text"}); err == nil {
+		t.Fatal("Embed() error = nil, want error on 400")
+	}
+	if calls != 1 {
+		t.Fatalf("server calls = %d, want 1 (no retry on 400)", calls)
 	}
 }
 
