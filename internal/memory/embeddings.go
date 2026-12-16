@@ -10,9 +10,9 @@ import (
 	"math"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/nextlevelbuilder/goclaw/internal/config"
+	"github.com/nextlevelbuilder/goclaw/internal/providers"
 )
 
 // ContentHash returns a short SHA256 hex digest of the content (first 16 bytes).
@@ -168,7 +168,7 @@ func NewOpenAIEmbeddingProvider(name, apiKey, apiURL, model string) *OpenAIEmbed
 		model:      model,
 		apiKey:     apiKey,
 		apiURL:     apiURL,
-		httpClient: &http.Client{Timeout: 60 * time.Second},
+		httpClient: &http.Client{Timeout: providers.EmbeddingTimeout()},
 	}
 }
 
@@ -231,84 +231,90 @@ func (p *OpenAIEmbeddingProvider) Embed(ctx context.Context, texts []string) ([]
 		return nil, fmt.Errorf("marshal request: %w", err)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.apiURL+"/embeddings", bytes.NewReader(bodyJSON))
-	if err != nil {
-		return nil, fmt.Errorf("create request: %w", err)
-	}
-
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+p.apiKey)
-
-	resp, err := p.httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("embedding request: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("embedding API error %d: %s", resp.StatusCode, string(body))
-	}
-
-	var result struct {
-		Data []embeddingAPIRow `json:"data"`
-	}
-
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return nil, fmt.Errorf("decode response: %w", err)
-	}
-
-	if len(result.Data) != len(texts) {
-		return nil, fmt.Errorf("embedding response count: got %d vectors for %d inputs", len(result.Data), len(texts))
-	}
-
-	// Fill a single omitted index as 0. Do not guess another gap: the check
-	// below still requires the indices to cover every input once. Several
-	// omitted keys, and an explicit null, are left alone. A response with no
-	// index keys keeps response order.
-	omittedAt := -1
-	omittedCount := 0
-	for i := range result.Data {
-		if !result.Data[i].indexSet {
-			omittedCount++
-			omittedAt = i
+	// Retry transport errors and retryable statuses (429/5xx) with the shared
+	// provider retry policy. Deterministic response-validation errors are not
+	// retryable and fail fast. The request is rebuilt per attempt because the
+	// body reader is consumed by Do.
+	return providers.RetryDo(ctx, providers.DefaultRetryConfig(), func() ([][]float32, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.apiURL+"/embeddings", bytes.NewReader(bodyJSON))
+		if err != nil {
+			return nil, fmt.Errorf("create request: %w", err)
 		}
-	}
-	if omittedCount == 1 {
-		zero := 0
-		result.Data[omittedAt].Index = &zero
-	}
 
-	embeddings := make([][]float32, len(result.Data))
-	indexed := false
-	for _, d := range result.Data {
-		indexed = indexed || d.Index != nil
-	}
-	seen := make([]bool, len(result.Data))
-	for responseIndex, d := range result.Data {
-		targetIndex := responseIndex
-		if indexed {
-			if d.Index == nil || *d.Index < 0 || *d.Index >= len(result.Data) || seen[*d.Index] {
-				return nil, fmt.Errorf("embedding response has invalid index at position %d", responseIndex)
-			}
-			targetIndex = *d.Index
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+p.apiKey)
+
+		resp, err := p.httpClient.Do(req)
+		if err != nil {
+			return nil, fmt.Errorf("embedding request: %w", err)
 		}
-		seen[targetIndex] = true
-		if len(d.Embedding) == 0 {
-			return nil, fmt.Errorf("embedding response has empty vector at index %d", targetIndex)
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusOK {
+			body, _ := io.ReadAll(resp.Body)
+			return nil, &providers.HTTPError{Status: resp.StatusCode, Body: string(body)}
 		}
-		if p.dimensions > 0 && len(d.Embedding) != p.dimensions {
-			return nil, fmt.Errorf("embedding response dimension at index %d: got %d, want %d", targetIndex, len(d.Embedding), p.dimensions)
+
+		var result struct {
+			Data []embeddingAPIRow `json:"data"`
 		}
-		for _, value := range d.Embedding {
-			if math.IsNaN(float64(value)) || math.IsInf(float64(value), 0) {
-				return nil, fmt.Errorf("embedding response has non-finite value at index %d", targetIndex)
+
+		if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+			return nil, fmt.Errorf("decode response: %w", err)
+		}
+
+		if len(result.Data) != len(texts) {
+			return nil, fmt.Errorf("embedding response count: got %d vectors for %d inputs", len(result.Data), len(texts))
+		}
+
+		// Fill a single omitted index as 0. Do not guess another gap: the check
+		// below still requires the indices to cover every input once. Several
+		// omitted keys, and an explicit null, are left alone. A response with no
+		// index keys keeps response order.
+		omittedAt := -1
+		omittedCount := 0
+		for i := range result.Data {
+			if !result.Data[i].indexSet {
+				omittedCount++
+				omittedAt = i
 			}
 		}
-		embeddings[targetIndex] = d.Embedding
-	}
+		if omittedCount == 1 {
+			zero := 0
+			result.Data[omittedAt].Index = &zero
+		}
 
-	return embeddings, nil
+		embeddings := make([][]float32, len(result.Data))
+		indexed := false
+		for _, d := range result.Data {
+			indexed = indexed || d.Index != nil
+		}
+		seen := make([]bool, len(result.Data))
+		for responseIndex, d := range result.Data {
+			targetIndex := responseIndex
+			if indexed {
+				if d.Index == nil || *d.Index < 0 || *d.Index >= len(result.Data) || seen[*d.Index] {
+					return nil, fmt.Errorf("embedding response has invalid index at position %d", responseIndex)
+				}
+				targetIndex = *d.Index
+			}
+			seen[targetIndex] = true
+			if len(d.Embedding) == 0 {
+				return nil, fmt.Errorf("embedding response has empty vector at index %d", targetIndex)
+			}
+			if p.dimensions > 0 && len(d.Embedding) != p.dimensions {
+				return nil, fmt.Errorf("embedding response dimension at index %d: got %d, want %d", targetIndex, len(d.Embedding), p.dimensions)
+			}
+			for _, value := range d.Embedding {
+				if math.IsNaN(float64(value)) || math.IsInf(float64(value), 0) {
+					return nil, fmt.Errorf("embedding response has non-finite value at index %d", targetIndex)
+				}
+			}
+			embeddings[targetIndex] = d.Embedding
+		}
+
+		return embeddings, nil
+	})
 }
 
 // CosineSimilarity computes the cosine similarity between two vectors.

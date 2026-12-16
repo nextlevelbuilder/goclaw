@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"time"
 )
 
 const embeddingBatchSize = 2048
@@ -40,12 +39,14 @@ func NewOpenAIEmbeddingProvider(apiKey, apiBase, model string) *OpenAIEmbeddingP
 		apiKey:       apiKey,
 		apiBase:      strings.TrimRight(apiBase, "/"),
 		model:        model,
-		// Use a fixed 60s timeout client backed by NewDefaultTransport so bursty
+		// Use a bounded timeout client backed by NewDefaultTransport so bursty
 		// concurrent embedding requests do not starve on Go's default 2 idle
-		// connections per host. The apiBase is validated at provider-creation time
+		// connections per host. The timeout is configurable via
+		// GOCLAW_EMBEDDING_TIMEOUT_SEC (default 60s) for slower self-hosted
+		// endpoints. The apiBase is validated at provider-creation time
 		// by validateProviderURL in internal/http/providers.go.
 		client: &http.Client{
-			Timeout:   60 * time.Second,
+			Timeout:   EmbeddingTimeout(),
 			Transport: NewDefaultTransport(),
 		},
 		retry: DefaultRetryConfig(),

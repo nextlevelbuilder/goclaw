@@ -90,6 +90,22 @@ func NewDefaultTransport() *http.Transport {
 	}
 }
 
+// EmbeddingTimeout returns the per-request HTTP timeout for embedding calls,
+// read from GOCLAW_EMBEDDING_TIMEOUT_SEC (positive seconds). Defaults to 60s.
+//
+// Self-hosted embedding endpoints (e.g. llama-swap, vLLM) can be slower than
+// hosted APIs under load or while swapping models, so deployments may need a
+// larger value than the 60s default.
+func EmbeddingTimeout() time.Duration {
+	const defaultEmbeddingTimeoutSec = 60
+	if v := os.Getenv("GOCLAW_EMBEDDING_TIMEOUT_SEC"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			return time.Duration(n) * time.Second
+		}
+	}
+	return defaultEmbeddingTimeoutSec * time.Second
+}
+
 // NewDefaultHTTPClient returns an *http.Client backed by NewDefaultTransport.
 // No Client.Timeout is set — rely on ctx deadlines and Transport stage timeouts.
 //

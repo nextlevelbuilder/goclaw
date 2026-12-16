@@ -57,3 +57,25 @@ func TestDefaultRetryAttemptsMatchTimeoutSizing(t *testing.T) {
 			"assuming a 3x retry multiplier; re-check that sizing if this changed", got)
 	}
 }
+
+func TestEmbeddingTimeoutDefault(t *testing.T) {
+	if got := EmbeddingTimeout(); got != 60*time.Second {
+		t.Errorf("EmbeddingTimeout() = %v, want 60s default", got)
+	}
+}
+
+func TestEmbeddingTimeoutEnvOverride(t *testing.T) {
+	t.Setenv("GOCLAW_EMBEDDING_TIMEOUT_SEC", "300")
+	if got := EmbeddingTimeout(); got != 300*time.Second {
+		t.Errorf("EmbeddingTimeout() = %v, want 300s from env", got)
+	}
+}
+
+func TestEmbeddingTimeoutEnvInvalidFallsBack(t *testing.T) {
+	for _, v := range []string{"abc", "0", "-5"} {
+		t.Setenv("GOCLAW_EMBEDDING_TIMEOUT_SEC", v)
+		if got := EmbeddingTimeout(); got != 60*time.Second {
+			t.Errorf("EmbeddingTimeout() with env=%q = %v, want 60s fallback", v, got)
+		}
+	}
+}
