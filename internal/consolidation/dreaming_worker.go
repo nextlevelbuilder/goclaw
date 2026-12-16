@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/nextlevelbuilder/goclaw/internal/bgalert"
+	"github.com/nextlevelbuilder/goclaw/internal/config"
 	"github.com/nextlevelbuilder/goclaw/internal/eventbus"
 	"github.com/nextlevelbuilder/goclaw/internal/providerresolve"
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
@@ -34,6 +35,7 @@ type dreamingWorker struct {
 	alertDeps     bgalert.AlertDeps
 	usageCaps     *usagecaps.Service
 	agents        store.AgentCRUDStore // for resolving per-agent request budget
+	defaults      config.AgentDefaults // config.json agents.defaults fallback for unset agent columns
 
 	// threshold/debounce are the global defaults. Per-agent overrides come
 	// from resolveConfig which reads the agent's MemoryConfig.Dreaming JSONB.
@@ -170,9 +172,9 @@ func (w *dreamingWorker) Handle(ctx context.Context, event eventbus.DomainEvent)
 	// Wire the agent's configured request budget so the synthesis call passes
 	// the agent-only preflight guard instead of failing closed.
 	if agentUUID, perr := uuid.Parse(agentID); perr == nil {
-		ctx = withAgentRequestBudget(ctx, w.agents, agentUUID, "dreaming-synthesis")
+		ctx = withAgentRequestBudget(ctx, w.agents, agentUUID, "dreaming-synthesis", w.defaults)
 	} else {
-		ctx = withAgentRequestBudget(ctx, w.agents, uuid.Nil, "dreaming-synthesis")
+		ctx = withAgentRequestBudget(ctx, w.agents, uuid.Nil, "dreaming-synthesis", w.defaults)
 	}
 
 	// Build LLM prompt and call provider.

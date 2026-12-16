@@ -462,6 +462,7 @@ func runGateway() {
 			AlertDeps:     bgalert.AlertDeps{SystemConfigs: pgStores.SystemConfigs, MsgBus: msgBus},
 			UsageCaps:     usageCapSvc,
 			AgentStore:    pgStores.Agents,
+			AgentDefaults: cfg.Agents.Defaults,
 		})
 		defer cleanupConsolidation()
 		if bgProvider != nil {

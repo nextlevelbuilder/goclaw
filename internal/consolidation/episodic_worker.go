@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/nextlevelbuilder/goclaw/internal/bgalert"
+	"github.com/nextlevelbuilder/goclaw/internal/config"
 	"github.com/nextlevelbuilder/goclaw/internal/eventbus"
 	"github.com/nextlevelbuilder/goclaw/internal/providerresolve"
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
@@ -26,6 +27,7 @@ type episodicWorker struct {
 	alertDeps     bgalert.AlertDeps
 	usageCaps     *usagecaps.Service
 	agents        store.AgentCRUDStore // resolves per-agent request budget for the preflight guard
+	defaults      config.AgentDefaults // config.json agents.defaults fallback for unset agent columns
 }
 
 // resolveProvider delegates to shared background provider resolution.
@@ -60,7 +62,7 @@ func (w *episodicWorker) Handle(ctx context.Context, event eventbus.DomainEvent)
 	// Wire the calling agent's request budget so nested LLM summarization calls
 	// pass the agent-only preflight guard instead of failing closed with an
 	// AgentBudgetWiringError (purpose=episodic-summary).
-	ctx = withAgentRequestBudget(ctx, w.agents, agentUUID, "episodic-summary")
+	ctx = withAgentRequestBudget(ctx, w.agents, agentUUID, "episodic-summary", w.defaults)
 
 	// Build source_id for idempotency
 	sourceID := fmt.Sprintf("%s:%d", payload.SessionKey, payload.CompactionCount)

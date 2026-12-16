@@ -32,7 +32,7 @@ func TestWithAgentRequestBudget_WiresConfiguredAgentBudget(t *testing.T) {
 	id := uuid.New()
 	agents := &budgetAgentStore{agent: &store.AgentData{ContextWindow: 128000, MaxTokens: 4096}}
 
-	ctx := withAgentRequestBudget(context.Background(), agents, id, "episodic-summary")
+	ctx := withAgentRequestBudget(context.Background(), agents, id, "episodic-summary", config.AgentDefaults{})
 
 	if got := store.AgentContextWindowFromContext(ctx); got != 128000 {
 		t.Fatalf("context window: want 128000, got %d", got)
@@ -42,8 +42,31 @@ func TestWithAgentRequestBudget_WiresConfiguredAgentBudget(t *testing.T) {
 	}
 }
 
+// Unset agent columns fall back to config.json agents.defaults before the
+// hardcoded constants (Issue #1790).
+func TestWithAgentRequestBudget_UnsetFieldsUseConfigDefaults(t *testing.T) {
+	defaults := config.AgentDefaults{ContextWindow: 120000, MaxTokens: 16384}
+
+	agents := &budgetAgentStore{agent: &store.AgentData{ContextWindow: 0, MaxTokens: 0}}
+	ctx := withAgentRequestBudget(context.Background(), agents, uuid.New(), "episodic-summary", defaults)
+	if got := store.AgentContextWindowFromContext(ctx); got != 120000 {
+		t.Fatalf("context window: want config default 120000, got %d", got)
+	}
+	if got := store.AgentMaxTokensFromContext(ctx); got != 16384 {
+		t.Fatalf("max tokens: want config default 16384, got %d", got)
+	}
+
+	ctx = withAgentRequestBudget(context.Background(), nil, uuid.New(), "dreaming-synthesis", defaults)
+	if got := store.AgentContextWindowFromContext(ctx); got != 120000 {
+		t.Fatalf("nil store context window: want config default 120000, got %d", got)
+	}
+	if got := store.AgentMaxTokensFromContext(ctx); got != 16384 {
+		t.Fatalf("nil store max tokens: want config default 16384, got %d", got)
+	}
+}
+
 func TestWithAgentRequestBudget_NilStoreFallsBackToDefaults(t *testing.T) {
-	ctx := withAgentRequestBudget(context.Background(), nil, uuid.New(), "dreaming-synthesis")
+	ctx := withAgentRequestBudget(context.Background(), nil, uuid.New(), "dreaming-synthesis", config.AgentDefaults{})
 
 	if got := store.AgentContextWindowFromContext(ctx); got != config.DefaultContextWindow {
 		t.Fatalf("context window: want default %d, got %d", config.DefaultContextWindow, got)
@@ -56,7 +79,7 @@ func TestWithAgentRequestBudget_NilStoreFallsBackToDefaults(t *testing.T) {
 func TestWithAgentRequestBudget_LookupErrorFallsBackToDefaults(t *testing.T) {
 	agents := &budgetAgentStore{err: errors.New("db down")}
 
-	ctx := withAgentRequestBudget(context.Background(), agents, uuid.New(), "episodic-summary")
+	ctx := withAgentRequestBudget(context.Background(), agents, uuid.New(), "episodic-summary", config.AgentDefaults{})
 
 	if got := store.AgentContextWindowFromContext(ctx); got != config.DefaultContextWindow {
 		t.Fatalf("context window: want default %d, got %d", config.DefaultContextWindow, got)
@@ -71,7 +94,7 @@ func TestWithAgentRequestBudget_LookupErrorFallsBackToDefaults(t *testing.T) {
 func TestWithAgentRequestBudget_ZeroFieldsUseDefaults(t *testing.T) {
 	agents := &budgetAgentStore{agent: &store.AgentData{ContextWindow: 0, MaxTokens: 0}}
 
-	ctx := withAgentRequestBudget(context.Background(), agents, uuid.New(), "episodic-summary")
+	ctx := withAgentRequestBudget(context.Background(), agents, uuid.New(), "episodic-summary", config.AgentDefaults{})
 
 	if got := store.AgentContextWindowFromContext(ctx); got != config.DefaultContextWindow {
 		t.Fatalf("context window: want default %d, got %d", config.DefaultContextWindow, got)
