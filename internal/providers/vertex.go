@@ -36,12 +36,17 @@ const (
 
 // VertexDefaultAPIBase builds the Vertex AI OpenAI-compatible endpoint URL
 // from a GCP project ID and region. Returns empty when either is missing.
-// Matches: https://{region}-aiplatform.googleapis.com/v1/projects/{project}/locations/{region}/endpoints/openapi
+// Regional: https://{region}-aiplatform.googleapis.com/v1/projects/{project}/locations/{region}/endpoints/openapi
+// Global:   https://aiplatform.googleapis.com/v1/projects/{project}/locations/global/endpoints/openapi
 func VertexDefaultAPIBase(projectID, region string) string {
 	if projectID == "" || region == "" {
 		return ""
 	}
-	return "https://" + region + "-aiplatform.googleapis.com/v1/projects/" +
+	host := region + "-aiplatform.googleapis.com"
+	if region == "global" {
+		host = "aiplatform.googleapis.com"
+	}
+	return "https://" + host + "/v1/projects/" +
 		projectID + "/locations/" + region + "/endpoints/openapi"
 }
 
