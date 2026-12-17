@@ -198,6 +198,7 @@ func (p *CodexProvider) chatStreamOnce(ctx context.Context, req ChatRequest, onC
 		}
 	}
 
+	sawTerminal := false
 	sse := NewSSEScanner(cb)
 	for sse.Next() {
 		data := sse.Data()
@@ -207,6 +208,10 @@ func (p *CodexProvider) chatStreamOnce(ctx context.Context, req ChatRequest, onC
 			continue
 		}
 
+		if event.Type == "response.completed" || event.Type == "response.incomplete" {
+			sawTerminal = true
+		}
+
 		if err := p.processSSEEvent(&event, result, toolCalls, streamState, imageState, wrappedOnChunk, stripThinking); err != nil {
 			return result, emitted || codexResultHasVisibleOutput(result), err
 		}
@@ -214,6 +219,15 @@ func (p *CodexProvider) chatStreamOnce(ctx context.Context, req ChatRequest, onC
 
 	if err := sse.Err(); err != nil {
 		return result, emitted || codexResultHasVisibleOutput(result), fmt.Errorf("%s: stream read error: %w", p.name, err)
+	}
+
+	// A clean EOF is not a completed reply. Codex/Responses streams signal
+	// completion with response.completed/response.incomplete, or [DONE] when
+	// proxies omit the terminal event. Without either, the default FinishReason
+	// "stop" would present a cut stream as complete.
+	if !sawTerminal && !sse.SawDone() {
+		result.FinishReason = ""
+		return result, emitted || codexResultHasVisibleOutput(result), fmt.Errorf("%s: stream ended before response.completed", p.name)
 	}
 
 	// Assemble generated images from image accumulator into ChatResponse.

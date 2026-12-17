@@ -91,6 +91,9 @@ func (p *AnthropicProvider) chatStreamOnce(ctx context.Context, req ChatRequest,
 	var blockSignature strings.Builder
 	var redactedData string
 
+	sawMessageStop := false
+	sawStopReason := false
+
 	sse := NewSSEScanner(cb)
 	for sse.Next() {
 		if ctx.Err() != nil {
@@ -175,6 +178,7 @@ func (p *AnthropicProvider) chatStreamOnce(ctx context.Context, req ChatRequest,
 			var ev anthropicMessageDeltaEvent
 			if err := json.Unmarshal([]byte(data), &ev); err == nil {
 				if ev.Delta.StopReason != "" {
+					sawStopReason = true
 					switch ev.Delta.StopReason {
 					case "tool_use":
 						result.FinishReason = "tool_calls"
@@ -215,11 +219,21 @@ func (p *AnthropicProvider) chatStreamOnce(ctx context.Context, req ChatRequest,
 
 		case "message_stop":
 			// Stream complete
+			sawMessageStop = true
 		}
 	}
 
 	if err := sse.Err(); err != nil {
 		return result, emitted, fmt.Errorf("anthropic stream read error: %w", err)
+	}
+
+	// A clean EOF is not a completed reply. Anthropic streams signal completion
+	// with message_stop, or with a stop_reason in message_delta when proxies omit
+	// message_stop. Without either, the default FinishReason "stop" would present
+	// a cut stream as complete.
+	if !sawMessageStop && !sawStopReason {
+		result.FinishReason = ""
+		return result, emitted, fmt.Errorf("anthropic: stream ended before message_stop without stop_reason")
 	}
 
 	// Parse accumulated tool call JSON arguments
