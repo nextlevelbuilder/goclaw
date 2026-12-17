@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -219,6 +220,7 @@ func (p *OllamaProvider) ChatStream(ctx context.Context, req ChatRequest, onChun
 	fn := func() (*ChatResponse, error) {
 		acc := &ChatResponse{FinishReason: "stop"}
 		emitted := false
+		sawDone := false
 
 		streamFn := func(resp ollamaapi.ChatResponse) error {
 			delta := resp.Message.Content
@@ -252,6 +254,7 @@ func (p *OllamaProvider) ChatStream(ctx context.Context, req ChatRequest, onChun
 			}
 
 			if resp.Done {
+				sawDone = true
 				acc.FinishReason = mapDoneReason(resp.DoneReason)
 				if len(acc.ToolCalls) > 0 && acc.FinishReason != "length" {
 					acc.FinishReason = "tool_calls"
@@ -266,7 +269,13 @@ func (p *OllamaProvider) ChatStream(ctx context.Context, req ChatRequest, onChun
 			return nil
 		}
 
-		if err := p.client.Chat(ctx, p.buildRequest(ctx, req, true), streamFn); err != nil {
+		err := p.client.Chat(ctx, p.buildRequest(ctx, req, true), streamFn)
+		// A clean EOF is not a completed reply: the client returns nil when the
+		// body ends early, and the default "stop" would present it as complete.
+		if err == nil && !sawDone {
+			err = errors.New("stream ended before done")
+		}
+		if err != nil {
 			err = fmt.Errorf("%s: chat stream: %w", p.name, err)
 			// Replaying would duplicate the chunks already delivered, so
 			// hide the error from RetryDo and surface it below.

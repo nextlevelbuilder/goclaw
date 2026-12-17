@@ -312,3 +312,31 @@ func TestOllamaBuildRequest_ToolResultSetsToolName(t *testing.T) {
 	assert.Equal(t, "lookup", ollamaReq.Messages[4].ToolName)
 	assert.Equal(t, "call_pruned", ollamaReq.Messages[4].ToolCallID)
 }
+
+// TestOllamaChatStream_EOFBeforeDone verifies that a stream which ends cleanly
+// without a done=true chunk is reported as an error, not as a complete reply.
+func TestOllamaChatStream_EOFBeforeDone(t *testing.T) {
+	cases := map[string]string{
+		"empty body": "",
+		"content":    `{"model":"m","message":{"role":"assistant","content":"partial"},"done":false}` + "\n",
+		"tool call":  `{"model":"m","message":{"role":"assistant","content":"","tool_calls":[{"function":{"name":"get_weather","arguments":{"city":"Paris"}}}]},"done":false}` + "\n",
+	}
+	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/x-ndjson")
+				_, _ = io.WriteString(w, body)
+			}))
+			defer srv.Close()
+
+			numCtx := 4096
+			p := NewOllamaProvider("ollama", srv.URL, "m", &numCtx, nil)
+			resp, err := p.ChatStream(context.Background(),
+				ChatRequest{Messages: []Message{{Role: "user", Content: "hi"}}},
+				func(StreamChunk) {})
+
+			require.ErrorContains(t, err, "stream ended before done")
+			assert.Nil(t, resp)
+		})
+	}
+}
