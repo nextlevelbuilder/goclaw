@@ -139,15 +139,7 @@ func parseNativeImageResponse(data []byte) (*NativeImageResult, error) {
 				return nil, fmt.Errorf("codex native image: decode base64: %w", err)
 			}
 			mime := mimeFromFormat(item.OutputFormat)
-			var usage *Usage
-			if resp.Usage != nil {
-				usage = &Usage{
-					PromptTokens:     resp.Usage.InputTokens,
-					CompletionTokens: resp.Usage.OutputTokens,
-					TotalTokens:      resp.Usage.TotalTokens,
-				}
-			}
-			return &NativeImageResult{MimeType: mime, Data: raw, Usage: usage}, nil
+			return &NativeImageResult{MimeType: mime, Data: raw, Usage: usageFromCodexUsage(resp.Usage)}, nil
 		}
 	}
 
@@ -191,14 +183,11 @@ func parseNativeImageSSE(data []byte) (*NativeImageResult, error) {
 						outputFormat = item.OutputFormat
 					}
 				}
-				if event.Response.Usage != nil {
-					u := event.Response.Usage
-					usage = &Usage{
-						PromptTokens:     u.InputTokens,
-						CompletionTokens: u.OutputTokens,
-						TotalTokens:      u.TotalTokens,
-					}
-				}
+				usage = usageFromCodexUsage(event.Response.Usage)
+			}
+		case "response.failed", "error":
+			if err := codexStreamError(&event); err != nil {
+				return nil, fmt.Errorf("codex native image: %w", err)
 			}
 		}
 	}
