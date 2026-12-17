@@ -18,6 +18,7 @@ func TestVertexDefaultAPIBase(t *testing.T) {
 	}{
 		{"basic", "my-proj", "us-central1", "https://us-central1-aiplatform.googleapis.com/v1/projects/my-proj/locations/us-central1/endpoints/openapi"},
 		{"asia", "acme", "asia-southeast1", "https://asia-southeast1-aiplatform.googleapis.com/v1/projects/acme/locations/asia-southeast1/endpoints/openapi"},
+		{"global", "my-proj", "global", "https://aiplatform.googleapis.com/v1/projects/my-proj/locations/global/endpoints/openapi"},
 		{"empty_project", "", "us-central1", ""},
 		{"empty_region", "my-proj", "", ""},
 	}
