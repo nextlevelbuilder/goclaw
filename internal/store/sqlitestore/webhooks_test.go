@@ -414,3 +414,67 @@ func TestWebhookCallReclaimStaleRespectsHeartbeat(t *testing.T) {
 		t.Fatalf("status = %q, want running", status)
 	}
 }
+
+func TestWebhookListAndCountEscapeLikeWildcards(t *testing.T) {
+	db := openTestWebhookDB(t)
+	ws := NewSQLiteWebhookStore(db)
+
+	tenantID := uuid.New()
+	ctx := testTenantCtx(tenantID)
+	now := time.Now().UTC().Truncate(time.Second)
+
+	webhooks := []*store.WebhookData{
+		{
+			ID: uuid.New(), TenantID: tenantID, Name: "deploy_100%_prod", Kind: "llm",
+			SecretHash: "h1", SecretPrefix: "wh_100%", Scopes: []string{}, IPAllowlist: []string{},
+			RateLimitPerMin: 60, CreatedAt: now, UpdatedAt: now,
+		},
+		{
+			ID: uuid.New(), TenantID: tenantID, Name: "deployX1000Xprod", Kind: "llm",
+			SecretHash: "h2", SecretPrefix: "whX1000", Scopes: []string{}, IPAllowlist: []string{},
+			RateLimitPerMin: 60, CreatedAt: now, UpdatedAt: now,
+		},
+		{
+			ID: uuid.New(), TenantID: tenantID, Name: `path\to\hook`, Kind: "llm",
+			SecretHash: "h3", SecretPrefix: `wh\abc`, Scopes: []string{}, IPAllowlist: []string{},
+			RateLimitPerMin: 60, CreatedAt: now, UpdatedAt: now,
+		},
+	}
+	for _, w := range webhooks {
+		if err := ws.Create(ctx, w); err != nil {
+			t.Fatalf("Create %q: %v", w.Name, err)
+		}
+	}
+
+	cases := []struct {
+		query     string
+		wantNames []string
+	}{
+		{query: "%", wantNames: []string{"deploy_100%_prod"}},
+		{query: "100%", wantNames: []string{"deploy_100%_prod"}},
+		{query: "deploy_100%", wantNames: []string{"deploy_100%_prod"}},
+		{query: "wh_100%", wantNames: []string{"deploy_100%_prod"}},
+		{query: `\to\`, wantNames: []string{`path\to\hook`}},
+		{query: `wh\`, wantNames: []string{`path\to\hook`}},
+	}
+
+	for _, tc := range cases {
+		list, err := ws.List(ctx, store.WebhookListFilter{Query: tc.query})
+		if err != nil {
+			t.Fatalf("List(query=%q): %v", tc.query, err)
+		}
+		if len(list) != len(tc.wantNames) {
+			t.Errorf("List(query=%q) returned %d rows, want %d", tc.query, len(list), len(tc.wantNames))
+		} else if list[0].Name != tc.wantNames[0] {
+			t.Errorf("List(query=%q) got name %q, want %q", tc.query, list[0].Name, tc.wantNames[0])
+		}
+
+		count, err := ws.Count(ctx, store.WebhookListFilter{Query: tc.query})
+		if err != nil {
+			t.Fatalf("Count(query=%q): %v", tc.query, err)
+		}
+		if count != len(tc.wantNames) {
+			t.Errorf("Count(query=%q) = %d, want %d", tc.query, count, len(tc.wantNames))
+		}
+	}
+}
