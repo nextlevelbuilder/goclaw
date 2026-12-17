@@ -388,4 +388,6 @@ const (
 	MsgGitCredHostScopeInvalid         = "error.git_cred_host_scope_invalid"         // "host_scope %q is not a valid hostname"
 	MsgGitCredBlobMissingField         = "error.git_cred_blob_missing_field"         // "blob missing required field %q"
 	MsgGitCredUnsupportedCredType      = "error.git_cred_unsupported_cred_type"      // "credential_type %q is not supported"
+	MsgGitCredGitHubAppInvalid         = "error.git_cred_github_app_invalid"         // "GitHub App credential invalid: %s"
+	MsgGitCredGitHubAppKeyInvalid      = "error.git_cred_github_app_key_invalid"     // "GitHub App private key invalid: %s"
 )

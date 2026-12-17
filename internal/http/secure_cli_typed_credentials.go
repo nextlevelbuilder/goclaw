@@ -64,7 +64,7 @@ func prepareTypedCredentialEnv(ctx context.Context, locale string, body typedCre
 	}
 
 	credType := *body.CredentialType
-	if credType != "pat" && credType != "ssh_key" {
+	if credType != "pat" && credType != "ssh_key" && credType != "github_app" {
 		return nil, nil, nil, &errTypedCredential{
 			status:   http.StatusBadRequest,
 			msg:      i18n.T(locale, i18n.MsgGitCredUnsupportedCredType, credType),
@@ -72,7 +72,7 @@ func prepareTypedCredentialEnv(ctx context.Context, locale string, body typedCre
 		}
 	}
 
-	// Host scope is required + validated for both pat and ssh_key.
+	// Host scope is required + validated for pat, ssh_key, and github_app.
 	scope, terr := validateHostScope(locale, body.HostScope, credType)
 	if terr != nil {
 		return nil, nil, nil, terr
@@ -142,6 +142,53 @@ func prepareTypedCredentialEnv(ctx context.Context, locale string, body typedCre
 			}
 		}
 		envBytes, _ := json.Marshal(map[string]string{"key": key})
+		ct := credType
+		return envBytes, &ct, &scope, nil
+
+	case "github_app":
+		appID := strings.TrimSpace(blob["app_id"])
+		if appID == "" {
+			return nil, nil, nil, &errTypedCredential{
+				status:   http.StatusBadRequest,
+				msg:      i18n.T(locale, i18n.MsgGitCredBlobMissingField, "app_id"),
+				errorKey: "git.cred_blob_missing_app_id",
+			}
+		}
+		installationID := strings.TrimSpace(blob["installation_id"])
+		if installationID == "" {
+			return nil, nil, nil, &errTypedCredential{
+				status:   http.StatusBadRequest,
+				msg:      i18n.T(locale, i18n.MsgGitCredBlobMissingField, "installation_id"),
+				errorKey: "git.cred_blob_missing_installation_id",
+			}
+		}
+		privateKey := strings.ReplaceAll(blob["private_key"], "\r\n", "\n")
+		if strings.TrimSpace(privateKey) == "" {
+			return nil, nil, nil, &errTypedCredential{
+				status:   http.StatusBadRequest,
+				msg:      i18n.T(locale, i18n.MsgGitCredBlobMissingField, "private_key"),
+				errorKey: "git.cred_blob_missing_private_key",
+			}
+		}
+		if err := tools.ValidateGitHubAppConfig(appID, installationID, privateKey); err != nil {
+			if errors.Is(err, tools.ErrGitHubAppKeyInvalid) {
+				return nil, nil, nil, &errTypedCredential{
+					status:   http.StatusBadRequest,
+					msg:      i18n.T(locale, i18n.MsgGitCredGitHubAppKeyInvalid, err.Error()),
+					errorKey: "git.cred_github_app_key_invalid",
+				}
+			}
+			return nil, nil, nil, &errTypedCredential{
+				status:   http.StatusBadRequest,
+				msg:      i18n.T(locale, i18n.MsgGitCredGitHubAppInvalid, err.Error()),
+				errorKey: "git.cred_github_app_invalid",
+			}
+		}
+		envBytes, _ := json.Marshal(map[string]string{
+			"app_id":          appID,
+			"installation_id": installationID,
+			"private_key":     privateKey,
+		})
 		ct := credType
 		return envBytes, &ct, &scope, nil
 	}

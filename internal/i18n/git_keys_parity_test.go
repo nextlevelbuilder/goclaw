@@ -28,6 +28,8 @@ var gitKeys = []string{
 	MsgGitCredHostScopeInvalid,
 	MsgGitCredBlobMissingField,
 	MsgGitCredUnsupportedCredType,
+	MsgGitCredGitHubAppInvalid,
+	MsgGitCredGitHubAppKeyInvalid,
 }
 
 func TestI18nCatalogs_HasGitKeys(t *testing.T) {

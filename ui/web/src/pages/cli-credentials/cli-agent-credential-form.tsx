@@ -25,6 +25,10 @@ interface Props {
   setGitToken: (v: string) => void;
   gitPrivateKey: string;
   setGitPrivateKey: (v: string) => void;
+  gitAppId: string;
+  setGitAppId: (v: string) => void;
+  gitInstallationId: string;
+  setGitInstallationId: (v: string) => void;
   gitErrorKey?: string;
   gitHasExistingSecret: boolean;
 }
@@ -32,6 +36,11 @@ interface Props {
 export function CliAgentCredentialForm(props: Props) {
   const { t } = useTranslation("cli-credentials");
   const isGit = props.binary.adapter_name === "git";
+  const isGh = props.binary.adapter_name === "gh" || props.binary.binary_name === "gh";
+  const supportsTyped = isGit || isGh;
+  const allowedTypes: GitCredentialType[] = isGit
+    ? ["env", "pat", "ssh_key", "github_app"]
+    : ["env", "pat", "github_app"];
 
   return (
     <div className="flex flex-col gap-4">
@@ -51,22 +60,27 @@ export function CliAgentCredentialForm(props: Props) {
         </Select>
       </div>
 
-      {isGit ? (
+      {supportsTyped ? (
         <CliCredentialGitFields
           type={props.gitType}
           onTypeChange={props.setGitType}
+          allowedTypes={allowedTypes}
           hostScope={props.gitHostScope}
           onHostScopeChange={props.setGitHostScope}
           token={props.gitToken}
           onTokenChange={props.setGitToken}
           privateKey={props.gitPrivateKey}
           onPrivateKeyChange={props.setGitPrivateKey}
+          appId={props.gitAppId}
+          onAppIdChange={props.setGitAppId}
+          installationId={props.gitInstallationId}
+          onInstallationIdChange={props.setGitInstallationId}
           errorKey={props.gitErrorKey}
           hasExistingSecret={props.gitHasExistingSecret}
         />
       ) : null}
 
-      {(!isGit || props.gitType === "env") ? (
+      {(!supportsTyped || props.gitType === "env") ? (
         <div className="grid gap-1.5">
           <Label>{t("agentCredentials.env")}</Label>
           <CliCredentialEnvVarsSection

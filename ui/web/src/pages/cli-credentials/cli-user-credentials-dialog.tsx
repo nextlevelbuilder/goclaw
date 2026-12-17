@@ -78,15 +78,23 @@ export function CLIUserCredentialsDialog({ open, onOpenChange, binary }: CLIUser
   const [saving, setSaving] = useState(false);
   const [deleting, setDeletingId] = useState<string | null>(null);
 
-  // Phase 5 — git typed credential form state. Always declared, only
-  // exercised when binary.adapter_name === "git".
+  // Typed credential form state for git & gh adapters.
   const isGit = binary.adapter_name === "git";
-  const [gitType, setGitType] = useState<GitCredentialType>("pat");
+  const isGh = binary.adapter_name === "gh" || binary.binary_name === "gh";
+  const supportsTyped = isGit || isGh;
+  const allowedTypes: GitCredentialType[] = isGit
+    ? ["env", "pat", "ssh_key", "github_app"]
+    : ["env", "pat", "github_app"];
+  const [gitType, setGitType] = useState<GitCredentialType>(isGit ? "pat" : "env");
   const [gitHostScope, setGitHostScope] = useState("");
   const [gitToken, setGitToken] = useState("");
   const [gitPrivateKey, setGitPrivateKey] = useState("");
+  const [gitAppId, setGitAppId] = useState("");
+  const [gitInstallationId, setGitInstallationId] = useState("");
   const [gitErrorKey, setGitErrorKey] = useState<string | undefined>(undefined);
   const [gitHasExistingSecret, setGitHasExistingSecret] = useState(false);
+  const [gitInitialType, setGitInitialType] = useState<GitCredentialType | undefined>(undefined);
+  const [gitInitialHostScope, setGitInitialHostScope] = useState<string | undefined>(undefined);
 
   // User picker for the form
 
@@ -112,13 +120,17 @@ export function CLIUserCredentialsDialog({ open, onOpenChange, binary }: CLIUser
     setUserSearchText("");
     setEnvEntries([]);
     setGitType(isGit ? "pat" : "env");
-    setGitHostScope("");
+    setGitHostScope(supportsTyped ? "github.com" : "");
     setGitToken("");
     setGitPrivateKey("");
+    setGitAppId("");
+    setGitInstallationId("");
     setGitErrorKey(undefined);
     setGitHasExistingSecret(false);
+    setGitInitialType(undefined);
+    setGitInitialHostScope(undefined);
     loadList();
-  }, [open, loadList, isGit]);
+  }, [open, loadList, isGit, supportsTyped]);
 
   const openAdd = () => {
     setEditEntry(null);
@@ -126,11 +138,15 @@ export function CLIUserCredentialsDialog({ open, onOpenChange, binary }: CLIUser
     setUserSearchText("");
     setEnvEntries([]);
     setGitType(isGit ? "pat" : "env");
-    setGitHostScope("");
+    setGitHostScope(supportsTyped ? "github.com" : "");
     setGitToken("");
     setGitPrivateKey("");
+    setGitAppId("");
+    setGitInstallationId("");
     setGitErrorKey(undefined);
     setGitHasExistingSecret(false);
+    setGitInitialType(undefined);
+    setGitInitialHostScope(undefined);
     setView("form");
   };
 
@@ -153,13 +169,20 @@ export function CLIUserCredentialsDialog({ open, onOpenChange, binary }: CLIUser
         has_secret?: boolean;
       }>(`/v1/cli-credentials/${binary.id}/user-credentials/${entry.user_id}`);
       setEnvEntries(entriesFromEnv(res.env));
-      if (isGit) {
+      if (supportsTyped) {
         const t = (res.credential_type ?? "env") as GitCredentialType;
-        setGitType(t === "pat" || t === "ssh_key" ? t : "env");
-        setGitHostScope(res.host_scope ?? "");
+        const resolvedType: GitCredentialType =
+          t === "pat" || t === "ssh_key" || t === "github_app" ? t : "env";
+        const resolvedScope = res.host_scope ?? "github.com";
+        setGitType(resolvedType);
+        setGitHostScope(resolvedScope);
+        setGitInitialType(resolvedType);
+        setGitInitialHostScope(resolvedScope);
         setGitHasExistingSecret(!!res.has_secret);
         setGitToken("");
         setGitPrivateKey("");
+        setGitAppId("");
+        setGitInstallationId("");
       }
     } catch {
       // leave fields empty — user can re-enter
@@ -172,18 +195,23 @@ export function CLIUserCredentialsDialog({ open, onOpenChange, binary }: CLIUser
    * client-side validation fails BEFORE the network round-trip — we still want
    * inline UI on host_scope required to be instant. */
   const buildGitTypedPayload = (): { credential_type: string; host_scope: string; blob: Record<string, string> } | null | string => {
-    if (!isGit || gitType === "env") return null;
+    if (!supportsTyped || gitType === "env") return null;
     const scope = gitHostScope.trim();
     if (!scope) {
       setGitErrorKey("git.cred_host_scope_required");
       return "host_scope_required";
     }
+    const scopeUnchanged =
+      gitInitialHostScope === undefined ||
+      scope.toLowerCase() === gitInitialHostScope.trim().toLowerCase();
+    const typeUnchanged = gitInitialType === undefined || gitType === gitInitialType;
+    const canKeepExistingSecret = gitHasExistingSecret && scopeUnchanged && typeUnchanged;
+
     if (gitType === "pat") {
       const tok = gitToken;
-      // On edit, allow empty token → caller should not submit (keeps existing secret).
-      // We block here because typed PUT replaces the blob entirely.
+      // On edit, allow empty token only when host_scope and credential_type are unchanged.
       if (!tok) {
-        if (gitHasExistingSecret) return "no_change";
+        if (canKeepExistingSecret) return "no_change";
         setGitErrorKey("git.cred_blob_missing_token");
         return "token_required";
       }
@@ -192,11 +220,36 @@ export function CLIUserCredentialsDialog({ open, onOpenChange, binary }: CLIUser
     if (gitType === "ssh_key") {
       const key = gitPrivateKey;
       if (!key.trim()) {
-        if (gitHasExistingSecret) return "no_change";
+        if (canKeepExistingSecret) return "no_change";
         setGitErrorKey("git.cred_blob_missing_key");
         return "key_required";
       }
       return { credential_type: "ssh_key", host_scope: scope, blob: { key } };
+    }
+    if (gitType === "github_app") {
+      const appId = gitAppId.trim();
+      const installationId = gitInstallationId.trim();
+      const key = gitPrivateKey;
+      if (!appId && !installationId && !key.trim() && canKeepExistingSecret) {
+        return "no_change";
+      }
+      if (!appId) {
+        setGitErrorKey("git.cred_blob_missing_app_id");
+        return "app_id_required";
+      }
+      if (!installationId) {
+        setGitErrorKey("git.cred_blob_missing_installation_id");
+        return "installation_id_required";
+      }
+      if (!key.trim()) {
+        setGitErrorKey("git.cred_blob_missing_private_key");
+        return "private_key_required";
+      }
+      return {
+        credential_type: "github_app",
+        host_scope: scope,
+        blob: { app_id: appId, installation_id: installationId, private_key: key },
+      };
     }
     return null;
   };
@@ -207,8 +260,8 @@ export function CLIUserCredentialsDialog({ open, onOpenChange, binary }: CLIUser
 
     setGitErrorKey(undefined);
 
-    // Git typed branch — supersedes the legacy env path for pat/ssh_key.
-    if (isGit && gitType !== "env") {
+    // Typed credential branch — supersedes the legacy env path for pat/ssh_key/github_app.
+    if (supportsTyped && gitType !== "env") {
       const payload = buildGitTypedPayload();
       if (typeof payload === "string") {
         // Client-side validation failure already set gitErrorKey above; bail
@@ -322,7 +375,9 @@ export function CLIUserCredentialsDialog({ open, onOpenChange, binary }: CLIUser
                               ? t("userCredentials.credentialTypePAT")
                               : entry.credential_type === "ssh_key"
                                 ? t("userCredentials.credentialTypeSSH")
-                                : entry.credential_type}
+                                : entry.credential_type === "github_app"
+                                  ? t("userCredentials.credentialTypeGitHubApp")
+                                  : entry.credential_type}
                           </Badge>
                         ) : entry.has_env ? (
                           <Badge variant="secondary" className="shrink-0 text-xs">
@@ -396,22 +451,27 @@ export function CLIUserCredentialsDialog({ open, onOpenChange, binary }: CLIUser
                 <p className="text-xs text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 rounded-md px-2.5 py-1.5 border border-amber-200 dark:border-amber-800">{t("userCredentials.mergeHint")}</p>
               </div>
 
-              {isGit ? (
+              {supportsTyped ? (
                 <CliCredentialGitFields
                   type={gitType}
                   onTypeChange={setGitType}
+                  allowedTypes={allowedTypes}
                   hostScope={gitHostScope}
                   onHostScopeChange={setGitHostScope}
                   token={gitToken}
                   onTokenChange={setGitToken}
                   privateKey={gitPrivateKey}
                   onPrivateKeyChange={setGitPrivateKey}
+                  appId={gitAppId}
+                  onAppIdChange={setGitAppId}
+                  installationId={gitInstallationId}
+                  onInstallationIdChange={setGitInstallationId}
                   errorKey={gitErrorKey}
                   hasExistingSecret={gitHasExistingSecret}
                 />
               ) : null}
 
-              {(!isGit || gitType === "env") && (
+              {(!supportsTyped || gitType === "env") && (
                 <div className="flex flex-col gap-1.5">
                   <Label>{t("userCredentials.env")}</Label>
                   <CliCredentialEnvVarsSection

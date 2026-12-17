@@ -9,8 +9,11 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -485,4 +488,139 @@ func base64Wrap(b []byte) string {
 		out.WriteString(s[i:end])
 	}
 	return out.String()
+}
+
+func genRSAPEM(t *testing.T) string {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatalf("rsa.GenerateKey: %v", err)
+	}
+	der := x509.MarshalPKCS1PrivateKey(key)
+	return string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: der}))
+}
+
+func TestPutUserCredential_GitHubAppHappyPathAndCRLF(t *testing.T) {
+	st := &recordingSecureCLIStore{}
+	h := NewSecureCLIHandler(st, nil)
+	binaryID := uuid.New()
+
+	rsaPEM := genRSAPEM(t)
+	crlf := strings.ReplaceAll(rsaPEM, "\n", "\r\n")
+
+	rec := putUserCred(t, h, binaryID, map[string]any{
+		"credential_type": "github_app",
+		"host_scope":      "GitHub.COM.",
+		"blob": map[string]string{
+			"app_id":          " 123456 ",
+			"installation_id": " 987654321 ",
+			"private_key":     crlf,
+		},
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if st.typedCalls != 1 {
+		t.Fatalf("expected typedCalls=1, got %d", st.typedCalls)
+	}
+	if st.lastTypedType == nil || *st.lastTypedType != "github_app" {
+		t.Fatalf("lastTypedType = %v, want github_app", st.lastTypedType)
+	}
+	if st.lastTypedScope == nil || *st.lastTypedScope != "github.com" {
+		t.Fatalf("lastTypedScope = %v, want github.com", st.lastTypedScope)
+	}
+	var stored map[string]string
+	if err := json.Unmarshal(st.lastTypedEnv, &stored); err != nil {
+		t.Fatal(err)
+	}
+	if stored["app_id"] != "123456" || stored["installation_id"] != "987654321" {
+		t.Fatalf("unexpected stored ids: %#v", stored)
+	}
+	if strings.Contains(stored["private_key"], "\r") {
+		t.Fatalf("CRLF leaked into stored private_key")
+	}
+}
+
+func TestPutUserCredential_GitHubAppValidationErrors(t *testing.T) {
+	rsaPEM := genRSAPEM(t)
+	cases := []struct {
+		name         string
+		blob         map[string]string
+		wantErrorKey string
+	}{
+		{
+			name:         "missing app_id",
+			blob:         map[string]string{"installation_id": "123", "private_key": rsaPEM},
+			wantErrorKey: "git.cred_blob_missing_app_id",
+		},
+		{
+			name:         "missing installation_id",
+			blob:         map[string]string{"app_id": "123", "private_key": rsaPEM},
+			wantErrorKey: "git.cred_blob_missing_installation_id",
+		},
+		{
+			name:         "missing private_key",
+			blob:         map[string]string{"app_id": "123", "installation_id": "456"},
+			wantErrorKey: "git.cred_blob_missing_private_key",
+		},
+		{
+			name:         "non-numeric installation_id",
+			blob:         map[string]string{"app_id": "123", "installation_id": "abc", "private_key": rsaPEM},
+			wantErrorKey: "git.cred_github_app_invalid",
+		},
+		{
+			name:         "invalid private_key",
+			blob:         map[string]string{"app_id": "123", "installation_id": "456", "private_key": "not-a-key"},
+			wantErrorKey: "git.cred_github_app_key_invalid",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			st := &recordingSecureCLIStore{}
+			h := NewSecureCLIHandler(st, nil)
+			rec := putUserCred(t, h, uuid.New(), map[string]any{
+				"credential_type": "github_app",
+				"host_scope":      "github.com",
+				"blob":            tc.blob,
+			})
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status=%d body=%s, want 400", rec.Code, rec.Body.String())
+			}
+			var resp map[string]any
+			_ = json.Unmarshal(rec.Body.Bytes(), &resp)
+			if resp["error_key"] != tc.wantErrorKey {
+				t.Fatalf("error_key = %#v, want %q", resp["error_key"], tc.wantErrorKey)
+			}
+			if st.typedCalls != 0 {
+				t.Fatalf("expected 0 DB writes on validation failure")
+			}
+		})
+	}
+}
+
+func TestPutAgentCredential_GitHubAppHappyPath(t *testing.T) {
+	st := &recordingSecureCLIStore{}
+	h := newAgentCredentialTestHandler(st)
+	binaryID := uuid.New()
+	agentID := uuid.New()
+
+	rec := putAgentCred(t, h, binaryID, agentID, map[string]any{
+		"credential_type": "github_app",
+		"host_scope":      "github.com",
+		"blob": map[string]string{
+			"app_id":          "55555",
+			"installation_id": "777777",
+			"private_key":     genRSAPEM(t),
+		},
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if st.agentTypedCalls != 1 || st.lastAgentType == nil || *st.lastAgentType != "github_app" {
+		t.Fatalf("expected agent github_app write, got calls=%d type=%v", st.agentTypedCalls, st.lastAgentType)
+	}
+	if strings.Contains(rec.Body.String(), "BEGIN RSA PRIVATE KEY") {
+		t.Fatalf("response leaked private key: %s", rec.Body.String())
+	}
 }

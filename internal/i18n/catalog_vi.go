@@ -347,6 +347,8 @@ func init() {
 		MsgGitCredHostScopeInvalid:         "host_scope %q không phải là tên máy chủ hợp lệ",
 		MsgGitCredBlobMissingField:         "blob credential thiếu trường bắt buộc %q",
 		MsgGitCredUnsupportedCredType:      "credential_type %q không được hỗ trợ",
+		MsgGitCredGitHubAppInvalid:         "thông tin GitHub App không hợp lệ: %s",
+		MsgGitCredGitHubAppKeyInvalid:      "khóa riêng GitHub App không hợp lệ: %s",
 
 		// Message tool cross-target forward notice
 		MessageCrossTargetForwarded: "📤 Đã forward sang %s theo yêu cầu: %q",

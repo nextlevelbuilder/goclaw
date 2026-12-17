@@ -347,6 +347,8 @@ func init() {
 		MsgGitCredHostScopeInvalid:         "host_scope %q is not a valid hostname",
 		MsgGitCredBlobMissingField:         "credential blob is missing required field %q",
 		MsgGitCredUnsupportedCredType:      "credential_type %q is not supported",
+		MsgGitCredGitHubAppInvalid:         "GitHub App credential invalid: %s",
+		MsgGitCredGitHubAppKeyInvalid:      "GitHub App private key invalid: %s",
 
 		// Message tool cross-target forward notice
 		MessageCrossTargetForwarded: "📤 Forwarded to %s as requested: %q",

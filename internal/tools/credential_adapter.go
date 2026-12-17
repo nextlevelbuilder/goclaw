@@ -27,6 +27,21 @@ type CredentialAdapter interface {
 	Prepare(ctx context.Context, bin *store.SecureCLIBinary, cred *store.SecureCLIUserCredential, argv []string) (*Injection, error)
 }
 
+// sandboxCompatibleAdapter is optionally implemented by adapters that inject
+// credentials purely via env vars / argv prefixes without writing host
+// ephemeral files that a sandbox container cannot read.
+type sandboxCompatibleAdapter interface {
+	SupportsSandbox() bool
+}
+
+func adapterSupportsSandbox(a CredentialAdapter) bool {
+	if a == nil || a.Name() == "passthrough" {
+		return true
+	}
+	sc, ok := a.(sandboxCompatibleAdapter)
+	return ok && sc.SupportsSandbox()
+}
+
 // Injection is the adapter's instruction set for one exec call.
 //
 //   - ArgvPrefix is spliced in BETWEEN binary and user-supplied args (so
