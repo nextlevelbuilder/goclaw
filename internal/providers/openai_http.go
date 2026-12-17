@@ -87,6 +87,9 @@ func (p *OpenAIProvider) parseResponse(resp *openAIResponse, tools ...[]ToolDefi
 	if len(resp.Choices) > 0 {
 		msg := resp.Choices[0].Message
 		result.Content = msg.Content
+		if result.Content == "" {
+			result.Content = msg.Refusal
+		}
 		result.Thinking = msg.ReasoningContent
 		if result.Thinking == "" {
 			result.Thinking = msg.Reasoning

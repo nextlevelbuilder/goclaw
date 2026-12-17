@@ -200,8 +200,12 @@ func (p *OpenAIProvider) chatStreamOnce(ctx context.Context, req ChatRequest, on
 				onChunk(StreamChunk{Thinking: reasoning})
 			}
 		}
-		if delta.Content != "" {
-			normalized := normalizer.Append(delta.Content)
+		content := delta.Content
+		if content == "" {
+			content = delta.Refusal
+		}
+		if content != "" {
+			normalized := normalizer.Append(content)
 			emitNormalizedControlChunk(result, normalized, stripThinking, onChunk)
 			textToolCalls = append(textToolCalls, normalized.ToolCalls...)
 		}
