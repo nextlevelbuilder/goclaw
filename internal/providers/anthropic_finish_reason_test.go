@@ -2,6 +2,8 @@ package providers
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 )
 
@@ -16,6 +18,7 @@ func TestParseResponse_StopReason(t *testing.T) {
 		{"max_tokens", "length"},
 		{"model_context_window_exceeded", "length"},
 		{"tool_use", "tool_calls"},
+		{"refusal", "content_filter"},
 	}
 	for _, tc := range cases {
 		got := p.parseResponse(&anthropicResponse{StopReason: tc.stop}).FinishReason
@@ -58,5 +61,72 @@ func TestStreamChat_ContextWindowStopReason(t *testing.T) {
 	}
 	if result.Content != "partial" {
 		t.Errorf("Content = %q, want partial", result.Content)
+	}
+}
+
+func TestChat_RefusalStopDetails(t *testing.T) {
+	const explanation = "I cannot assist with that request."
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"content": [],
+			"stop_reason": "refusal",
+			"stop_details": {
+				"type": "refusal",
+				"category": "cyber",
+				"explanation": "` + explanation + `"
+			},
+			"usage": {"input_tokens": 12, "output_tokens": 0}
+		}`))
+	}))
+	defer server.Close()
+
+	p := newTestAnthropicProvider(server.URL)
+	result, err := p.Chat(context.Background(), ChatRequest{
+		Model:    "claude-sonnet-4-5-20250929",
+		Messages: []Message{{Role: "user", Content: "hello"}},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.FinishReason != "content_filter" {
+		t.Errorf("FinishReason = %q, want content_filter", result.FinishReason)
+	}
+	if result.Content != explanation {
+		t.Errorf("Content = %q, want %q", result.Content, explanation)
+	}
+}
+
+func TestStreamChat_RefusalStopReason(t *testing.T) {
+	const explanation = "I cannot assist with that request."
+	events := []string{
+		"event: message_start\n",
+		`data: {"message":{"usage":{"input_tokens":10}}}` + "\n\n",
+		"event: message_delta\n",
+		`data: {"delta":{"stop_reason":"refusal","stop_details":{"type":"refusal","category":"cyber","explanation":"` + explanation + `"}},"usage":{"output_tokens":0}}` + "\n\n",
+		"event: message_stop\n",
+		"data: {}\n\n",
+	}
+	server := newAnthropicSSEServer(t, events)
+	p := newTestAnthropicProvider(server.URL)
+
+	var streamed string
+	result, err := p.ChatStream(context.Background(), ChatRequest{
+		Model:    "claude-sonnet-4-5-20250929",
+		Messages: []Message{{Role: "user", Content: "hello"}},
+	}, func(chunk StreamChunk) {
+		streamed += chunk.Content
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.FinishReason != "content_filter" {
+		t.Errorf("FinishReason = %q, want content_filter", result.FinishReason)
+	}
+	if result.Content != explanation {
+		t.Errorf("Content = %q, want %q", result.Content, explanation)
+	}
+	if streamed != explanation {
+		t.Errorf("streamed = %q, want %q", streamed, explanation)
 	}
 }
