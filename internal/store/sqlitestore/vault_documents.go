@@ -449,8 +449,9 @@ func (s *SQLiteVaultStore) ListTreeEntries(ctx context.Context, tenantID string,
 	if prefix == "" {
 		fileQ += " AND path NOT LIKE '%/%'"
 	} else {
-		fileQ += " AND path LIKE ? AND path NOT LIKE ?"
-		fileArgs = append(fileArgs, prefix+"%", prefix+"%/%")
+		escaped := escapeLike(prefix)
+		fileQ += ` AND path LIKE ? ESCAPE '\' AND path NOT LIKE ? ESCAPE '\'`
+		fileArgs = append(fileArgs, escaped+"%", escaped+"%/%")
 	}
 	fileQ, fileArgs = sqliteAppendTreeFilters(fileQ, fileArgs, opts)
 	fileQ += " ORDER BY path"
@@ -460,8 +461,9 @@ func (s *SQLiteVaultStore) ListTreeEntries(ctx context.Context, tenantID string,
 	if prefix == "" {
 		deepQ += " AND path LIKE '%/%'"
 	} else {
-		deepQ += " AND path LIKE ?"
-		deepArgs = append(deepArgs, prefix+"%/%")
+		escaped := escapeLike(prefix)
+		deepQ += ` AND path LIKE ? ESCAPE '\'`
+		deepArgs = append(deepArgs, escaped+"%/%")
 	}
 	deepQ, deepArgs = sqliteAppendTreeFilters(deepQ, deepArgs, opts)
 	deepQ += " LIMIT 50000"
