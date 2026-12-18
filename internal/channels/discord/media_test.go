@@ -1,10 +1,13 @@
 package discord
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/bwmarrin/discordgo"
 
@@ -38,5 +41,21 @@ func TestResolveMediaPreservesSourceURL(t *testing.T) {
 	}
 	if items[0].SourceURL != att.URL {
 		t.Fatalf("resolveMedia() source url = %q, want %q", items[0].SourceURL, att.URL)
+	}
+}
+
+func TestDownloadFromURLContextStopsRetryingWhenCanceled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	start := time.Now()
+	_, err := downloadFromURLContext(ctx, "http://127.0.0.1/photo.jpg", 1024)
+	elapsed := time.Since(start)
+
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("downloadFromURLContext() error = %v, want context.Canceled", err)
+	}
+	if elapsed >= 500*time.Millisecond {
+		t.Fatalf("downloadFromURLContext() took %v after cancel, want no retry backoff", elapsed)
 	}
 }
