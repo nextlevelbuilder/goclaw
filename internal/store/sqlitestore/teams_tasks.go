@@ -306,7 +306,7 @@ func (s *SQLiteTeamStore) SearchTasks(ctx context.Context, teamID uuid.UUID, que
 		}, w)
 		w = strings.TrimSpace(w)
 		if w != "" {
-			sanitized = append(sanitized, "%"+w+"%")
+			sanitized = append(sanitized, "%"+escapeLike(w)+"%")
 		}
 	}
 	if len(sanitized) == 0 {
@@ -317,7 +317,7 @@ func (s *SQLiteTeamStore) SearchTasks(ctx context.Context, teamID uuid.UUID, que
 	likeClauses := make([]string, len(sanitized))
 	args := []any{teamID}
 	for i, pat := range sanitized {
-		likeClauses[i] = "(t.subject LIKE ? OR t.description LIKE ?)"
+		likeClauses[i] = `(t.subject LIKE ? ESCAPE '\' OR t.description LIKE ? ESCAPE '\')`
 		args = append(args, pat, pat)
 	}
 	args = append(args, userID, userID)
