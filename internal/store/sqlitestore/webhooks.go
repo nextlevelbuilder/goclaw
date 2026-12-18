@@ -158,8 +158,9 @@ func (s *SQLiteWebhookStore) List(ctx context.Context, f store.WebhookListFilter
 		q += ` AND revoked = 0`
 	}
 	if f.Query != "" {
-		q += ` AND (name LIKE ? COLLATE NOCASE OR secret_prefix LIKE ?)`
-		args = append(args, "%"+f.Query+"%", f.Query+"%")
+		escaped := escapeLike(f.Query)
+		q += ` AND (name LIKE ? ESCAPE '\' COLLATE NOCASE OR secret_prefix LIKE ? ESCAPE '\')`
+		args = append(args, "%"+escaped+"%", escaped+"%")
 	}
 	q += ` ORDER BY created_at DESC`
 
@@ -204,8 +205,9 @@ func (s *SQLiteWebhookStore) Count(ctx context.Context, f store.WebhookListFilte
 		q += ` AND revoked = 0`
 	}
 	if f.Query != "" {
-		q += ` AND (name LIKE ? COLLATE NOCASE OR secret_prefix LIKE ?)`
-		args = append(args, "%"+f.Query+"%", f.Query+"%")
+		escaped := escapeLike(f.Query)
+		q += ` AND (name LIKE ? ESCAPE '\' COLLATE NOCASE OR secret_prefix LIKE ? ESCAPE '\')`
+		args = append(args, "%"+escaped+"%", escaped+"%")
 	}
 
 	var total int
