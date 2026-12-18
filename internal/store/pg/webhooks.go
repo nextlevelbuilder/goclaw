@@ -162,8 +162,9 @@ func (s *PGWebhookStore) List(ctx context.Context, f store.WebhookListFilter) ([
 		q += ` AND revoked = false`
 	}
 	if f.Query != "" {
-		q += fmt.Sprintf(` AND (name ILIKE $%d OR secret_prefix LIKE $%d)`, n, n+1)
-		args = append(args, "%"+f.Query+"%", f.Query+"%")
+		escaped := escapeLike(f.Query)
+		q += fmt.Sprintf(` AND (name ILIKE $%d ESCAPE '\' OR secret_prefix LIKE $%d ESCAPE '\')`, n, n+1)
+		args = append(args, "%"+escaped+"%", escaped+"%")
 		n += 2
 	}
 	q += ` ORDER BY created_at DESC`
@@ -211,8 +212,9 @@ func (s *PGWebhookStore) Count(ctx context.Context, f store.WebhookListFilter) (
 		q += ` AND revoked = false`
 	}
 	if f.Query != "" {
-		q += fmt.Sprintf(` AND (name ILIKE $%d OR secret_prefix LIKE $%d)`, n, n+1)
-		args = append(args, "%"+f.Query+"%", f.Query+"%")
+		escaped := escapeLike(f.Query)
+		q += fmt.Sprintf(` AND (name ILIKE $%d ESCAPE '\' OR secret_prefix LIKE $%d ESCAPE '\')`, n, n+1)
+		args = append(args, "%"+escaped+"%", escaped+"%")
 		n += 2
 	}
 

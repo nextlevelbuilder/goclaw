@@ -802,8 +802,9 @@ func (s *PGVaultStore) ListTreeEntries(ctx context.Context, tenantID string, opt
 	if prefix == "" {
 		fileQ += " AND path NOT LIKE '%/%'"
 	} else {
-		fileQ += fmt.Sprintf(" AND path LIKE $%d AND path NOT LIKE $%d", fp, fp+1)
-		fileArgs = append(fileArgs, prefix+"%", prefix+"%/%")
+		escaped := escapeLike(prefix)
+		fileQ += fmt.Sprintf(` AND path LIKE $%d ESCAPE '\' AND path NOT LIKE $%d ESCAPE '\'`, fp, fp+1)
+		fileArgs = append(fileArgs, escaped+"%", escaped+"%/%")
 		fp += 2
 	}
 	fileQ, fileArgs, fp = appendTreeFilters(fileQ, fileArgs, fp, opts)
@@ -815,8 +816,9 @@ func (s *PGVaultStore) ListTreeEntries(ctx context.Context, tenantID string, opt
 	if prefix == "" {
 		deepQ += " AND path LIKE '%/%'"
 	} else {
-		deepQ += fmt.Sprintf(" AND path LIKE $%d", dp)
-		deepArgs = append(deepArgs, prefix+"%/%")
+		escaped := escapeLike(prefix)
+		deepQ += fmt.Sprintf(` AND path LIKE $%d ESCAPE '\'`, dp)
+		deepArgs = append(deepArgs, escaped+"%/%")
 		dp++
 	}
 	deepQ, deepArgs, _ = appendTreeFilters(deepQ, deepArgs, dp, opts)

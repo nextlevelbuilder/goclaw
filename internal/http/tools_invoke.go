@@ -16,14 +16,34 @@ import (
 type ToolsInvokeHandler struct {
 	registry   *tools.Registry
 	agentStore store.AgentStore // nil if not configured
+	defaults   config.AgentDefaults
 }
 
 // NewToolsInvokeHandler creates a handler for the tools invoke endpoint.
-func NewToolsInvokeHandler(registry *tools.Registry, agentStore store.AgentStore) *ToolsInvokeHandler {
+func NewToolsInvokeHandler(registry *tools.Registry, agentStore store.AgentStore, defaults config.AgentDefaults) *ToolsInvokeHandler {
 	return &ToolsInvokeHandler{
 		registry:   registry,
 		agentStore: agentStore,
+		defaults:   defaults,
 	}
+}
+
+// effectiveContextWindow resolves the request-budget fallback for unset agent
+// columns: config.json agents.defaults first, hardcoded constant last (Issue #1790).
+func (h *ToolsInvokeHandler) effectiveContextWindow() int {
+	if h.defaults.ContextWindow > 0 {
+		return h.defaults.ContextWindow
+	}
+	return config.DefaultContextWindow
+}
+
+// effectiveMaxTokens resolves the request-budget fallback for unset agent
+// columns: config.json agents.defaults first, hardcoded constant last (Issue #1790).
+func (h *ToolsInvokeHandler) effectiveMaxTokens() int {
+	if h.defaults.MaxTokens > 0 {
+		return h.defaults.MaxTokens
+	}
+	return config.DefaultMaxTokens
 }
 
 type toolsInvokeRequest struct {
@@ -96,8 +116,8 @@ func (h *ToolsInvokeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Start from the default request budget so media tools (read_image/
 	// read_audio/read_video) pass the budget guard, then overwrite it from the
 	// agent row below when it can be read.
-	ctx = store.WithAgentContextWindow(ctx, config.DefaultContextWindow)
-	ctx = store.WithAgentMaxTokens(ctx, config.DefaultMaxTokens)
+	ctx = store.WithAgentContextWindow(ctx, h.effectiveContextWindow())
+	ctx = store.WithAgentMaxTokens(ctx, h.effectiveMaxTokens())
 
 	agentIDStr := req.AgentID
 	if agentIDStr == "" {
@@ -116,7 +136,7 @@ func (h *ToolsInvokeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		} else {
 			slog.Warn("tools_invoke: agent lookup failed, using default request budget",
 				"agent", agentIDStr, "err", err,
-				"context_window", config.DefaultContextWindow, "max_tokens", config.DefaultMaxTokens)
+				"context_window", h.effectiveContextWindow(), "max_tokens", h.effectiveMaxTokens())
 		}
 	}
 

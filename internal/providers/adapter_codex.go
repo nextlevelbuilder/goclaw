@@ -117,7 +117,7 @@ func (a *CodexAdapter) FromStreamChunk(data []byte) (*StreamChunk, error) {
 	}
 
 	switch event.Type {
-	case "response.output_text.delta":
+	case "response.output_text.delta", "response.refusal.delta":
 		if event.Delta != "" {
 			return &StreamChunk{Content: event.Delta}, nil
 		}
@@ -165,9 +165,7 @@ func parseCodexAPIResponse(resp *codexAPIResponse) *ChatResponse {
 		switch item.Type {
 		case "message":
 			for _, c := range item.Content {
-				if c.Type == "output_text" {
-					result.Content += c.Text
-				}
+				result.Content += c.visibleText()
 			}
 			if item.Phase != "" {
 				result.Phase = item.Phase

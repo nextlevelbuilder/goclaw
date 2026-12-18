@@ -313,6 +313,34 @@ func TestOllamaBuildRequest_ToolResultSetsToolName(t *testing.T) {
 	assert.Equal(t, "call_pruned", ollamaReq.Messages[4].ToolCallID)
 }
 
+// A stream whose body closes cleanly without the final done=true chunk is a
+// cut reply, not a finished one: it must surface as an error, not as "stop".
+func TestOllamaChatStream_CutBeforeDoneChunk(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		_, _ = io.WriteString(w, `{"model":"m","message":{"role":"assistant","content":"Hel"},"done":false}`+"\n")
+	}))
+	defer srv.Close()
+
+	numCtx := 4096
+	p := NewOllamaProvider("ollama", srv.URL, "m", &numCtx, nil)
+	p.retryConfig = RetryConfig{Attempts: 3, MinDelay: time.Millisecond, MaxDelay: time.Millisecond}
+
+	var got string
+	resp, err := p.ChatStream(context.Background(), ChatRequest{
+		Messages: []Message{{Role: "user", Content: "hi"}},
+		Options:  map[string]any{},
+	}, func(c StreamChunk) { got += c.Content })
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "before done")
+	assert.Nil(t, resp)
+	assert.Equal(t, "Hel", got)
+	assert.Equal(t, int32(1), calls.Load(), "chat requests")
+}
+
 // TestOllamaChatStream_EOFBeforeDone verifies that a stream which ends cleanly
 // without a done=true chunk is reported as an error, not as a complete reply.
 func TestOllamaChatStream_EOFBeforeDone(t *testing.T) {

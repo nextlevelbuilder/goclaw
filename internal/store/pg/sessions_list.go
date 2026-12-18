@@ -36,13 +36,13 @@ func buildSessionFilter(ctx context.Context, opts store.SessionListOpts, tableAl
 
 	if opts.AgentID != "" {
 		conditions = append(conditions, fmt.Sprintf("%ssession_key LIKE $%d", prefix, idx))
-		args = append(args, "agent:"+opts.AgentID+":%")
+		args = append(args, "agent:"+escapeLike(opts.AgentID)+":%")
 		idx++
 	}
 	if opts.Channel != "" {
 		// Match canonical format: agent:X:{channel}:...
 		conditions = append(conditions, fmt.Sprintf("%ssession_key LIKE $%d", prefix, idx))
-		args = append(args, "agent:%:"+opts.Channel+":%")
+		args = append(args, "agent:%:"+escapeLike(opts.Channel)+":%")
 		idx++
 	}
 	if opts.UserID != "" {
@@ -76,7 +76,7 @@ func (s *PGSessionStore) List(ctx context.Context, agentID string) []store.Sessi
 
 	if agentID != "" {
 		conditions = append(conditions, fmt.Sprintf("session_key LIKE $%d", idx))
-		args = append(args, "agent:"+agentID+":%")
+		args = append(args, "agent:"+escapeLike(agentID)+":%")
 		idx++
 	}
 	if !store.IsCrossTenant(ctx) {
@@ -275,7 +275,7 @@ func (s *PGSessionStore) Save(ctx context.Context, key string) error {
 }
 
 func (s *PGSessionStore) LastUsedChannel(ctx context.Context, agentID string) (string, string) {
-	prefix := "agent:" + agentID + ":%"
+	agentPrefix := "agent:" + escapeLike(agentID)
 	tid := tenantIDForInsert(ctx)
 	var sessionKey string
 	err := s.db.QueryRowContext(ctx,
@@ -285,9 +285,9 @@ func (s *PGSessionStore) LastUsedChannel(ctx context.Context, agentID string) (s
 		   AND session_key NOT LIKE $3
 		   AND tenant_id = $4
 		 ORDER BY updated_at DESC LIMIT 1`,
-		prefix,
-		"agent:"+agentID+":cron:%",
-		"agent:"+agentID+":subagent:%",
+		agentPrefix+":%",
+		agentPrefix+":cron:%",
+		agentPrefix+":subagent:%",
 		tid,
 	).Scan(&sessionKey)
 	if err != nil {

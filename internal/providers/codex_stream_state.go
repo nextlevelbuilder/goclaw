@@ -45,11 +45,12 @@ func (s *codexMessageStreamState) registerMessageItem(itemID string, outputIndex
 		msg.outputIndex = outputIndex
 	}
 	for idx, part := range item.Content {
-		if part.Type != "output_text" || part.Text == "" {
+		text := part.visibleText()
+		if text == "" {
 			continue
 		}
 		textPart := msg.ensurePart(idx)
-		textPart.text = part.Text
+		textPart.text = text
 	}
 }
 

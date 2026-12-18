@@ -270,9 +270,9 @@ func (p *OllamaProvider) ChatStream(ctx context.Context, req ChatRequest, onChun
 		}
 
 		err := p.client.Chat(ctx, p.buildRequest(ctx, req, true), streamFn)
-		// A clean EOF is not a completed reply: the client returns nil when the
-		// body ends early, and the default "stop" would present it as complete.
 		if err == nil && !sawDone {
+			// The body closed cleanly without the final done=true chunk: the
+			// reply is cut short, not finished.
 			err = errors.New("stream ended before done")
 		}
 		if err != nil {

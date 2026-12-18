@@ -34,8 +34,21 @@ type codexItem struct {
 }
 
 type codexContent struct {
-	Type string `json:"type"` // "output_text"
-	Text string `json:"text"`
+	Type    string `json:"type"` // "output_text", "refusal"
+	Text    string `json:"text"`
+	Refusal string `json:"refusal,omitempty"`
+}
+
+// visibleText returns the assistant-visible text of a message content part.
+// A refusal carries its explanation in the refusal field instead of text.
+func (c codexContent) visibleText() string {
+	switch c.Type {
+	case "output_text":
+		return c.Text
+	case "refusal":
+		return c.Refusal
+	}
+	return ""
 }
 
 type codexSummary struct {
@@ -66,6 +79,7 @@ type codexSSEEvent struct {
 	Type              string            `json:"type"`
 	Delta             string            `json:"delta,omitempty"`
 	Text              string            `json:"text,omitempty"`
+	Refusal           string            `json:"refusal,omitempty"` // response.refusal.done
 	ItemID            string            `json:"item_id,omitempty"`
 	OutputIndex       int               `json:"output_index,omitempty"`
 	ContentIndex      int               `json:"content_index,omitempty"`
@@ -88,6 +102,7 @@ type codexToolCallAcc struct {
 }
 
 type codexContentPart struct {
-	Type string `json:"type"`
-	Text string `json:"text,omitempty"`
+	Type    string `json:"type"`
+	Text    string `json:"text,omitempty"`
+	Refusal string `json:"refusal,omitempty"`
 }

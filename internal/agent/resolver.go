@@ -56,6 +56,7 @@ type ResolverDeps struct {
 	MaxMessageChars int
 
 	// Global defaults (from config.json) — per-agent DB overrides take priority
+	AgentDefaults          config.AgentDefaults
 	CompactionCfg          *config.CompactionConfig
 	ContextPruningCfg      *config.ContextPruningConfig
 	SandboxEnabled         bool
@@ -240,9 +241,18 @@ func NewManagedResolver(deps ResolverDeps) ResolverFunc {
 			})
 		}
 
+		// Request budget: per-agent DB row wins; unset (0) columns fall back to
+		// config.json agents.defaults, then to the hardcoded constants (Issue #1790).
 		contextWindow := ag.ContextWindow
 		if contextWindow <= 0 {
+			contextWindow = deps.AgentDefaults.ContextWindow
+		}
+		if contextWindow <= 0 {
 			contextWindow = config.DefaultContextWindow
+		}
+		maxTokens := ag.ParseMaxTokens()
+		if maxTokens <= 0 {
+			maxTokens = deps.AgentDefaults.MaxTokens
 		}
 		maxIter := ag.MaxToolIterations
 		if maxIter <= 0 {
@@ -484,7 +494,7 @@ func NewManagedResolver(deps ResolverDeps) ResolverFunc {
 			Model:                  ag.Model,
 			ModelRegistry:          deps.ModelRegistry,
 			ContextWindow:          contextWindow,
-			MaxTokens:              ag.ParseMaxTokens(),
+			MaxTokens:              maxTokens,
 			MaxIterations:          maxIter,
 			Workspace:              workspace,
 			DataDir:                dataDir,

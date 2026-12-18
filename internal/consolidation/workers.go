@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/nextlevelbuilder/goclaw/internal/bgalert"
+	"github.com/nextlevelbuilder/goclaw/internal/config"
 	"github.com/nextlevelbuilder/goclaw/internal/eventbus"
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
@@ -34,6 +35,9 @@ type ConsolidationDeps struct {
 	// per-agent overrides from MemoryConfig.Dreaming. If nil, the worker
 	// uses its built-in defaults for every agent.
 	AgentStore store.AgentCRUDStore
+	// AgentDefaults carries config.json agents.defaults — the fallback for
+	// unset agent context_window/max_tokens columns (Issue #1790).
+	AgentDefaults config.AgentDefaults
 }
 
 // Register wires all consolidation workers to the event bus.
@@ -48,6 +52,7 @@ func Register(deps ConsolidationDeps) func() {
 		alertDeps:     deps.AlertDeps,
 		usageCaps:     deps.UsageCaps,
 		agents:        deps.AgentStore,
+		defaults:      deps.AgentDefaults,
 	}
 	semantic := &semanticWorker{
 		kgStore:   deps.KGStore,
@@ -73,6 +78,7 @@ func Register(deps ConsolidationDeps) func() {
 		debounce:      dreamingDefaultDebounce,
 		resolveConfig: newAgentStoreResolver(deps.AgentStore),
 		agents:        deps.AgentStore,
+		defaults:      deps.AgentDefaults,
 	}
 
 	unsub1 := deps.EventBus.Subscribe(eventbus.EventSessionCompleted, episodic.Handle)

@@ -21,9 +21,17 @@ import (
 // defaults rather than let a transient lookup miss silently kill memory
 // consolidation — the guard's job is to bound requests to the agent window,
 // and the defaults are the same window the agent would use unconfigured.
-func withAgentRequestBudget(ctx context.Context, agents store.AgentCRUDStore, agentID uuid.UUID, purpose string) context.Context {
-	contextWindow := config.DefaultContextWindow
-	maxTokens := config.DefaultMaxTokens
+// Unset agent columns fall back to config.json agents.defaults, then to the
+// hardcoded constants (Issue #1790).
+func withAgentRequestBudget(ctx context.Context, agents store.AgentCRUDStore, agentID uuid.UUID, purpose string, defaults config.AgentDefaults) context.Context {
+	contextWindow := defaults.ContextWindow
+	if contextWindow <= 0 {
+		contextWindow = config.DefaultContextWindow
+	}
+	maxTokens := defaults.MaxTokens
+	if maxTokens <= 0 {
+		maxTokens = config.DefaultMaxTokens
+	}
 
 	if agents != nil && agentID != uuid.Nil {
 		if ag, err := agents.GetByIDUnscoped(ctx, agentID); err != nil {
