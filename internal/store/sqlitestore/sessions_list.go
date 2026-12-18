@@ -24,12 +24,12 @@ func buildSessionFilter(opts store.SessionListOpts, tableAlias string) (string, 
 	var args []any
 
 	if opts.AgentID != "" {
-		conditions = append(conditions, prefix+"session_key LIKE ?")
-		args = append(args, "agent:"+opts.AgentID+":%")
+		conditions = append(conditions, prefix+"session_key LIKE ? ESCAPE '\\'")
+		args = append(args, "agent:"+escapeLike(opts.AgentID)+":%")
 	}
 	if opts.Channel != "" {
-		conditions = append(conditions, prefix+"session_key LIKE ?")
-		args = append(args, "agent:%:"+opts.Channel+":%")
+		conditions = append(conditions, prefix+"session_key LIKE ? ESCAPE '\\'")
+		args = append(args, "agent:%:"+escapeLike(opts.Channel)+":%")
 	}
 	if opts.UserID != "" {
 		conditions = append(conditions, prefix+"user_id = ?")
@@ -51,8 +51,8 @@ func (s *SQLiteSessionStore) List(ctx context.Context, agentID string) []store.S
 	var args []any
 
 	if agentID != "" {
-		conditions = append(conditions, "session_key LIKE ?")
-		args = append(args, "agent:"+agentID+":%")
+		conditions = append(conditions, "session_key LIKE ? ESCAPE '\\'")
+		args = append(args, "agent:"+escapeLike(agentID)+":%")
 	}
 	if !store.IsCrossTenant(ctx) {
 		tid := store.TenantIDFromContext(ctx)

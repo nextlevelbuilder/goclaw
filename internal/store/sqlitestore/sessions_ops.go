@@ -157,19 +157,19 @@ func (s *SQLiteSessionStore) Delete(ctx context.Context, key string) error {
 }
 
 func (s *SQLiteSessionStore) LastUsedChannel(ctx context.Context, agentID string) (string, string) {
-	prefix := "agent:" + agentID + ":%"
+	agentPrefix := "agent:" + escapeLike(agentID)
 	tid := tenantIDForInsert(ctx)
 	var sessionKey string
 	err := s.db.QueryRowContext(ctx,
 		`SELECT session_key FROM sessions
-		 WHERE session_key LIKE ?
-		   AND session_key NOT LIKE ?
-		   AND session_key NOT LIKE ?
+		 WHERE session_key LIKE ? ESCAPE '\'
+		   AND session_key NOT LIKE ? ESCAPE '\'
+		   AND session_key NOT LIKE ? ESCAPE '\'
 		   AND tenant_id = ?
 		 ORDER BY updated_at DESC LIMIT 1`,
-		prefix,
-		"agent:"+agentID+":cron:%",
-		"agent:"+agentID+":subagent:%",
+		agentPrefix+":%",
+		agentPrefix+":cron:%",
+		agentPrefix+":subagent:%",
 		tid,
 	).Scan(&sessionKey)
 	if err != nil {
