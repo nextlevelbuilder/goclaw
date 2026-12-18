@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -493,5 +494,130 @@ func TestStreamChat_MultipleTextBlocksNotDuplicated(t *testing.T) {
 	}
 	if blocks[2]["text"] != "second" {
 		t.Errorf("block 2 text = %q, want %q", blocks[2]["text"], "second")
+	}
+}
+
+func TestStreamChat_ToolUseRawInputPreservesLargeIntegers(t *testing.T) {
+	events := []string{
+		"event: message_start\n",
+		`data: {"message":{"usage":{"input_tokens":10}}}` + "\n\n",
+
+		"event: content_block_start\n",
+		`data: {"index":0,"content_block":{"type":"thinking","thinking":""}}` + "\n\n",
+		"event: content_block_delta\n",
+		`data: {"index":0,"delta":{"type":"thinking_delta","thinking":"lookup"}}` + "\n\n",
+		"event: content_block_delta\n",
+		`data: {"index":0,"delta":{"type":"signature_delta","signature":"sig-1"}}` + "\n\n",
+		"event: content_block_stop\n",
+		"data: {}\n\n",
+
+		"event: content_block_start\n",
+		`data: {"index":1,"content_block":{"type":"tool_use","id":"toolu_big","name":"lookup"}}` + "\n\n",
+		"event: content_block_delta\n",
+		`data: {"index":1,"delta":{"type":"input_json_delta","partial_json":"{\"id\":9007199254740993,"}}` + "\n\n",
+		"event: content_block_delta\n",
+		`data: {"index":1,"delta":{"type":"input_json_delta","partial_json":"\"nested\":{\"snowflake\":1234567890123456789}}"}}` + "\n\n",
+		"event: content_block_stop\n",
+		"data: {}\n\n",
+
+		"event: message_delta\n",
+		`data: {"delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":20}}` + "\n\n",
+		"event: message_stop\n",
+		"data: {}\n\n",
+	}
+
+	server := newAnthropicSSEServer(t, events)
+	p := newTestAnthropicProvider(server.URL)
+
+	result, err := p.ChatStream(context.Background(), ChatRequest{
+		Model:    "claude-sonnet-4-5-20250929",
+		Messages: []Message{{Role: "user", Content: "hi"}},
+	}, nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.RawAssistantContent == nil {
+		t.Fatal("expected RawAssistantContent for tool passback")
+	}
+
+	raw := string(result.RawAssistantContent)
+	if !strings.Contains(raw, "9007199254740993") {
+		t.Errorf("RawAssistantContent lost precision for 9007199254740993: %s", raw)
+	}
+	if !strings.Contains(raw, "1234567890123456789") {
+		t.Errorf("RawAssistantContent lost precision for 1234567890123456789: %s", raw)
+	}
+
+	body := p.buildRequestBody("claude-sonnet-4-5-20250929", ChatRequest{
+		Messages: []Message{
+			{Role: "user", Content: "hi"},
+			{Role: "assistant", RawAssistantContent: result.RawAssistantContent},
+		},
+	}, false)
+	replayed, err := json.Marshal(body)
+	if err != nil {
+		t.Fatalf("marshal replay body: %v", err)
+	}
+	replayedStr := string(replayed)
+	if !strings.Contains(replayedStr, "9007199254740993") {
+		t.Errorf("replayed request lost precision for 9007199254740993: %s", replayedStr)
+	}
+	if !strings.Contains(replayedStr, "1234567890123456789") {
+		t.Errorf("replayed request lost precision for 1234567890123456789: %s", replayedStr)
+	}
+}
+
+func TestStreamChat_ToolUseRawInputNullFallsBackToEmptyObject(t *testing.T) {
+	events := []string{
+		"event: message_start\n",
+		`data: {"message":{"usage":{"input_tokens":10}}}` + "\n\n",
+
+		"event: content_block_start\n",
+		`data: {"index":0,"content_block":{"type":"tool_use","id":"toolu_null","name":"noop"}}` + "\n\n",
+		"event: content_block_delta\n",
+		`data: {"index":0,"delta":{"type":"input_json_delta","partial_json":"null"}}` + "\n\n",
+		"event: content_block_stop\n",
+		"data: {}\n\n",
+
+		"event: message_delta\n",
+		`data: {"delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":5}}` + "\n\n",
+		"event: message_stop\n",
+		"data: {}\n\n",
+	}
+
+	server := newAnthropicSSEServer(t, events)
+	p := newTestAnthropicProvider(server.URL)
+
+	result, err := p.ChatStream(context.Background(), ChatRequest{
+		Model:    "claude-sonnet-4-5-20250929",
+		Messages: []Message{{Role: "user", Content: "hi"}},
+	}, nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.RawAssistantContent == nil {
+		t.Fatal("expected RawAssistantContent for tool passback")
+	}
+
+	raw := string(result.RawAssistantContent)
+	if strings.Contains(raw, `"input":null`) {
+		t.Errorf("RawAssistantContent contains invalid null input: %s", raw)
+	}
+	if !strings.Contains(raw, `"input":{}`) {
+		t.Errorf("RawAssistantContent expected empty object input, got: %s", raw)
+	}
+
+	body := p.buildRequestBody("claude-sonnet-4-5-20250929", ChatRequest{
+		Messages: []Message{
+			{Role: "user", Content: "hi"},
+			{Role: "assistant", RawAssistantContent: result.RawAssistantContent},
+		},
+	}, false)
+	replayed, err := json.Marshal(body)
+	if err != nil {
+		t.Fatalf("marshal replay body: %v", err)
+	}
+	if !strings.Contains(string(replayed), `"input":{}`) {
+		t.Errorf("replayed request expected empty object input, got: %s", string(replayed))
 	}
 }
