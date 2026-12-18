@@ -46,7 +46,7 @@ func TestBridgeContextMiddleware_InjectsAgentKey(t *testing.T) {
 		gotKey = tools.ToolAgentKeyFromCtx(r.Context())
 	})
 
-	mw := bridgeContextMiddleware(gatewayToken, agentStore, next)
+	mw := bridgeContextMiddleware(gatewayToken, agentStore, config.AgentDefaults{}, next)
 
 	// Sign X-Agent-ID exactly as the claude-cli provider does: empty user/channel/
 	// chat/peer/workspace/tenant plus the two trailing extras (localKey, sessionKey).
@@ -78,7 +78,7 @@ func TestBridgeContextMiddleware_NoStore_NoAgentKey(t *testing.T) {
 	})
 
 	// agentStore == nil: middleware injects the UUID but has no row to recover the key from.
-	mw := bridgeContextMiddleware(gatewayToken, nil, next)
+	mw := bridgeContextMiddleware(gatewayToken, nil, config.AgentDefaults{}, next)
 
 	sig := providers.SignBridgeContext(gatewayToken, agentID.String(), "", "", "", "", "", "", "", "")
 	req := httptest.NewRequest(http.MethodPost, "/mcp/bridge", nil)
@@ -106,7 +106,7 @@ func TestBridgeContextMiddleware_InjectsSignedDelegationArtifactContext(t *testi
 		gotInputs = tools.DelegationArtifactInputsFromCtx(r.Context())
 		artifactRun = tools.IsDelegationArtifactRun(r.Context())
 	})
-	mw := bridgeContextMiddleware(gatewayToken, nil, next)
+	mw := bridgeContextMiddleware(gatewayToken, nil, config.AgentDefaults{}, next)
 
 	sig := providers.SignBridgeContext(
 		gatewayToken,
@@ -163,7 +163,7 @@ func TestBridgeContextMiddleware_RejectsLegacySignatureWithDelegationHeaders(t *
 	req.Header.Set("X-Bridge-Sig", legacySig)
 
 	var called bool
-	mw := bridgeContextMiddleware(gatewayToken, nil, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+	mw := bridgeContextMiddleware(gatewayToken, nil, config.AgentDefaults{}, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		called = true
 	}))
 	rec := httptest.NewRecorder()
@@ -177,7 +177,8 @@ func TestBridgeContextMiddleware_RejectsLegacySignatureWithDelegationHeaders(t *
 // TestBridgeContextMiddleware_InjectsAgentBudget guards the media tools on claude_cli
 // agents: read_image/read_audio/read_video refuse to run with an AgentBudgetWiringError
 // unless the context carries the agent's context window and max_tokens. Unset (0)
-// columns must resolve to the same defaults the agent loop uses.
+// columns fall back to config.json agents.defaults, then to the same hardcoded
+// defaults the agent loop uses (Issue #1790).
 func TestBridgeContextMiddleware_InjectsAgentBudget(t *testing.T) {
 	const gatewayToken = "test-gateway-token"
 	tests := []struct {
@@ -185,14 +186,18 @@ func TestBridgeContextMiddleware_InjectsAgentBudget(t *testing.T) {
 		agentID    string // empty means a fresh valid UUID
 		ag         *store.AgentData
 		err        error
+		defaults   config.AgentDefaults
 		wantWindow int
 		wantMax    int
 	}{
-		{"explicit", "", &store.AgentData{AgentKey: "a", ContextWindow: 120000, MaxTokens: 4096}, nil, 120000, 4096},
-		{"unset falls back to defaults", "", &store.AgentData{AgentKey: "a"}, nil, config.DefaultContextWindow, config.DefaultMaxTokens},
-		{"missing row falls back to defaults", "", nil, nil, config.DefaultContextWindow, config.DefaultMaxTokens},
-		{"lookup error falls back to defaults", "", nil, sql.ErrNoRows, config.DefaultContextWindow, config.DefaultMaxTokens},
-		{"non-UUID agent id keeps defaults", "not-a-uuid", nil, nil, config.DefaultContextWindow, config.DefaultMaxTokens},
+		{"explicit", "", &store.AgentData{AgentKey: "a", ContextWindow: 120000, MaxTokens: 4096}, nil, config.AgentDefaults{}, 120000, 4096},
+		{"explicit beats config defaults", "", &store.AgentData{AgentKey: "a", ContextWindow: 120000, MaxTokens: 4096}, nil, config.AgentDefaults{ContextWindow: 200000, MaxTokens: 16384}, 120000, 4096},
+		{"unset falls back to config defaults", "", &store.AgentData{AgentKey: "a"}, nil, config.AgentDefaults{ContextWindow: 120000, MaxTokens: 16384}, 120000, 16384},
+		{"unset falls back to constants", "", &store.AgentData{AgentKey: "a"}, nil, config.AgentDefaults{}, config.DefaultContextWindow, config.DefaultMaxTokens},
+		{"missing row falls back to config defaults", "", nil, nil, config.AgentDefaults{ContextWindow: 120000, MaxTokens: 16384}, 120000, 16384},
+		{"missing row falls back to constants", "", nil, nil, config.AgentDefaults{}, config.DefaultContextWindow, config.DefaultMaxTokens},
+		{"lookup error falls back to constants", "", nil, sql.ErrNoRows, config.AgentDefaults{}, config.DefaultContextWindow, config.DefaultMaxTokens},
+		{"non-UUID agent id keeps defaults", "not-a-uuid", nil, nil, config.AgentDefaults{}, config.DefaultContextWindow, config.DefaultMaxTokens},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -205,7 +210,7 @@ func TestBridgeContextMiddleware_InjectsAgentBudget(t *testing.T) {
 				gotWindow = store.AgentContextWindowFromContext(r.Context())
 				gotMax = store.AgentMaxTokensFromContext(r.Context())
 			})
-			mw := bridgeContextMiddleware(gatewayToken, &stubAgentKeyStore{ag: tt.ag, err: tt.err}, next)
+			mw := bridgeContextMiddleware(gatewayToken, &stubAgentKeyStore{ag: tt.ag, err: tt.err}, tt.defaults, next)
 
 			sig := providers.SignBridgeContext(gatewayToken, agentID, "", "", "", "", "", "", "", "")
 			req := httptest.NewRequest(http.MethodPost, "/mcp/bridge", nil)

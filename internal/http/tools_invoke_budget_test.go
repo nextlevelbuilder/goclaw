@@ -41,25 +41,30 @@ func (s *toolsInvokeAgentStore) GetByKey(context.Context, string) (*store.AgentD
 
 // TestToolsInvoke_InjectsAgentBudget guards POST /v1/tools/invoke for media tools:
 // without agent_context_window and agent_max_tokens in the context they fail with
-// AgentBudgetWiringError. Unset columns and failed lookups use the loop defaults.
+// AgentBudgetWiringError. Unset columns and failed lookups fall back to
+// config.json agents.defaults, then to the hardcoded constants (Issue #1790).
 func TestToolsInvoke_InjectsAgentBudget(t *testing.T) {
 	setupTestToken(t, "tok")
 	tests := []struct {
 		name       string
 		ag         *store.AgentData
+		defaults   config.AgentDefaults
 		wantWindow int
 		wantMax    int
 	}{
-		{"explicit", &store.AgentData{AgentKey: "a", ContextWindow: 120000, MaxTokens: 4096}, 120000, 4096},
-		{"unset falls back to defaults", &store.AgentData{AgentKey: "a"}, config.DefaultContextWindow, config.DefaultMaxTokens},
-		{"lookup failure falls back to defaults", nil, config.DefaultContextWindow, config.DefaultMaxTokens},
+		{"explicit", &store.AgentData{AgentKey: "a", ContextWindow: 120000, MaxTokens: 4096}, config.AgentDefaults{}, 120000, 4096},
+		{"explicit beats config defaults", &store.AgentData{AgentKey: "a", ContextWindow: 120000, MaxTokens: 4096}, config.AgentDefaults{ContextWindow: 200000, MaxTokens: 16384}, 120000, 4096},
+		{"unset falls back to config defaults", &store.AgentData{AgentKey: "a"}, config.AgentDefaults{ContextWindow: 120000, MaxTokens: 16384}, 120000, 16384},
+		{"unset falls back to constants", &store.AgentData{AgentKey: "a"}, config.AgentDefaults{}, config.DefaultContextWindow, config.DefaultMaxTokens},
+		{"lookup failure falls back to config defaults", nil, config.AgentDefaults{ContextWindow: 120000, MaxTokens: 16384}, 120000, 16384},
+		{"lookup failure falls back to constants", nil, config.AgentDefaults{}, config.DefaultContextWindow, config.DefaultMaxTokens},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			probe := &budgetProbeTool{}
 			reg := tools.NewRegistry()
 			reg.Register(probe)
-			h := NewToolsInvokeHandler(reg, &toolsInvokeAgentStore{ag: tt.ag})
+			h := NewToolsInvokeHandler(reg, &toolsInvokeAgentStore{ag: tt.ag}, tt.defaults)
 
 			body, _ := json.Marshal(map[string]any{"tool": "budget_probe", "agentId": "a"})
 			req := httptest.NewRequest(http.MethodPost, "/v1/tools/invoke", strings.NewReader(string(body)))

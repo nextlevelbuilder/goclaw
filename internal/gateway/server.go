@@ -221,7 +221,7 @@ func (s *Server) BuildMux() *http.ServeMux {
 
 	// Direct tool invocation
 	if s.tools != nil {
-		toolsHandler := httpapi.NewToolsInvokeHandler(s.tools, s.agentStore)
+		toolsHandler := httpapi.NewToolsInvokeHandler(s.tools, s.agentStore, s.cfg.Agents.Defaults)
 		mux.Handle("/v1/tools/invoke", toolsHandler)
 	}
 
@@ -247,7 +247,7 @@ func (s *Server) BuildMux() *http.ServeMux {
 		if s.cfg.Gateway.Token != "" {
 			bridgeHandler := mcpbridge.NewBridgeServer(s.tools, "1.0.0", s.msgBus, s.toolPolicy)
 			handler := tokenAuthMiddleware(s.cfg.Gateway.Token,
-				bridgeContextMiddleware(s.cfg.Gateway.Token, s.agentStore, bridgeHandler))
+				bridgeContextMiddleware(s.cfg.Gateway.Token, s.agentStore, s.cfg.Agents.Defaults, bridgeHandler))
 			mux.Handle("/mcp/bridge", handler)
 		} else {
 			slog.Warn("security.mcp_bridge_disabled: no gateway token configured, MCP bridge is disabled")
@@ -362,7 +362,7 @@ func (s *Server) BuildMux() *http.ServeMux {
 // access agent/user scope and resolve workspace-relative paths.
 // When a gateway token is configured, the context headers must be accompanied by
 // a valid X-Bridge-Sig HMAC to prevent forgery.
-func bridgeContextMiddleware(gatewayToken string, agentStore store.AgentStore, next http.Handler) http.Handler {
+func bridgeContextMiddleware(gatewayToken string, agentStore store.AgentStore, defaults config.AgentDefaults, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		agentIDStr := r.Header.Get("X-Agent-ID")
@@ -436,8 +436,18 @@ func bridgeContextMiddleware(gatewayToken string, agentStore store.AgentStore, n
 			// Start from the default request budget so media tools (read_image/
 			// read_audio/read_video) pass the budget guard even when the agent id
 			// is missing or the row cannot be read. Overwritten below from the row.
-			ctx = store.WithAgentContextWindow(ctx, config.DefaultContextWindow)
-			ctx = store.WithAgentMaxTokens(ctx, config.DefaultMaxTokens)
+			// Unset agent columns fall back to config.json agents.defaults, then to
+			// the hardcoded constants (Issue #1790).
+			fallbackWindow := defaults.ContextWindow
+			if fallbackWindow <= 0 {
+				fallbackWindow = config.DefaultContextWindow
+			}
+			fallbackMax := defaults.MaxTokens
+			if fallbackMax <= 0 {
+				fallbackMax = config.DefaultMaxTokens
+			}
+			ctx = store.WithAgentContextWindow(ctx, fallbackWindow)
+			ctx = store.WithAgentMaxTokens(ctx, fallbackMax)
 
 			if agentIDStr != "" {
 				if id, err := uuid.Parse(agentIDStr); err == nil {
@@ -473,7 +483,7 @@ func bridgeContextMiddleware(gatewayToken string, agentStore store.AgentStore, n
 						} else if err != nil {
 							slog.Warn("mcp_bridge: agent lookup failed, using default request budget",
 								"agent_id", agentIDStr, "err", err,
-								"context_window", config.DefaultContextWindow, "max_tokens", config.DefaultMaxTokens)
+								"context_window", fallbackWindow, "max_tokens", fallbackMax)
 						}
 					}
 				}
@@ -1129,7 +1139,7 @@ func StartTestServer(s *Server, ctx context.Context) (addr string, start func())
 	mux.Handle("/v1/responses", responsesHandler)
 
 	if s.tools != nil {
-		toolsHandler := httpapi.NewToolsInvokeHandler(s.tools, s.agentStore)
+		toolsHandler := httpapi.NewToolsInvokeHandler(s.tools, s.agentStore, s.cfg.Agents.Defaults)
 		mux.Handle("/v1/tools/invoke", toolsHandler)
 	}
 
