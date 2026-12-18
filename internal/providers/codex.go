@@ -300,15 +300,19 @@ func (p *CodexProvider) processSSEEvent(event *codexSSEEvent, result *ChatRespon
 			streamState.registerMessageItem(event.ItemID, event.OutputIndex, event.Item)
 		}
 
-	case "response.output_text.delta":
+	case "response.output_text.delta", "response.refusal.delta":
 		streamState.recordTextDelta(event.ItemID, event.OutputIndex, event.ContentIndex, event.Delta, result, onChunk)
 
 	case "response.output_text.done":
 		streamState.recordFinalText(event.ItemID, event.OutputIndex, event.ContentIndex, event.Text, result, onChunk)
 
+	case "response.refusal.done":
+		streamState.recordFinalText(event.ItemID, event.OutputIndex, event.ContentIndex, event.Refusal, result, onChunk)
+
 	case "response.content_part.done":
-		if event.Part != nil && event.Part.Type == "output_text" {
-			streamState.recordFinalText(event.ItemID, event.OutputIndex, event.ContentIndex, event.Part.Text, result, onChunk)
+		if event.Part != nil {
+			text := codexContent(*event.Part).visibleText()
+			streamState.recordFinalText(event.ItemID, event.OutputIndex, event.ContentIndex, text, result, onChunk)
 		}
 
 	case "response.function_call_arguments.delta":
