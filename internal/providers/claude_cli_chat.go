@@ -219,19 +219,21 @@ func (p *ClaudeCLIProvider) ChatStream(ctx context.Context, req ChatRequest, onC
 				}
 
 			case "result":
-				if ev.Result != "" {
-					finalResp.Content = ev.Result
-				} else {
-					finalResp.Content = contentBuf.String()
-				}
-				finalResp.FinishReason = "stop"
 				if ev.Subtype == "error" || ev.IsError {
 					finalResp.FinishReason = "error"
+					finalResp.Content = ev.Result
 					// Prefer ev.Error (result may be empty for usage/rate limit errors).
 					if ev.Error != "" {
 						streamErrMsg = ev.Error
 					} else if ev.Result != "" {
 						streamErrMsg = ev.Result
+					}
+				} else {
+					finalResp.FinishReason = "stop"
+					if ev.Result != "" {
+						finalResp.Content = ev.Result
+					} else {
+						finalResp.Content = contentBuf.String()
 					}
 				}
 				if ev.Usage != nil {
@@ -254,8 +256,8 @@ func (p *ClaudeCLIProvider) ChatStream(ctx context.Context, req ChatRequest, onC
 			if debugFile != nil {
 				fmt.Fprintf(debugFile, "\n=== STDERR:\n%s\n=== EXIT ERROR: %v\n", stderrBuf.String(), err)
 			}
-			// If we got partial content, return it with the error.
-			if finalResp.Content != "" {
+			// If we got partial content (not an explicit error result), return it.
+			if finalResp.FinishReason != "error" && finalResp.Content != "" {
 				return &finalResp, nil
 			}
 			stderrStr := strings.TrimSpace(stderrBuf.String())
@@ -281,6 +283,13 @@ func (p *ClaudeCLIProvider) ChatStream(ctx context.Context, req ChatRequest, onC
 		}
 		if debugFile != nil && stderrBuf.Len() > 0 {
 			fmt.Fprintf(debugFile, "\n=== STDERR:\n%s\n", stderrBuf.String())
+		}
+
+		if finalResp.FinishReason == "error" {
+			if msg := strings.TrimSpace(streamErrMsg); msg != "" {
+				return nil, fmt.Errorf("claude-cli: result error: %s", msg)
+			}
+			return nil, fmt.Errorf("claude-cli: result error (no message)")
 		}
 
 		// Fallback if no "result" event was received
