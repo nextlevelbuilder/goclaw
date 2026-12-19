@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -263,7 +264,11 @@ func (m *TeamsMethods) handleWorkspaceRead(ctx context.Context, client *gateway.
 
 	content := string(data)
 	if len(content) > 500000 {
-		content = content[:500000] + "\n\n[...truncated]"
+		cut := 500000
+		for cut > 0 && !utf8.RuneStart(content[cut]) {
+			cut--
+		}
+		content = content[:cut] + "\n\n[...truncated]"
 	}
 
 	info, _ := os.Stat(diskPath)
