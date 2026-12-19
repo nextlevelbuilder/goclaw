@@ -44,7 +44,7 @@
     "provider": "Provider trích xuất",
     "model": "Model trích xuất",
     "providerTip": "Provider LLM dùng để trích xuất thực thể từ bộ nhớ.",
-    "modelTip": "Model trích xuất thực thể/quan hệ (vd: claude-sonnet-4-20250514).",
+    "modelTip": "Model trích xuất thực thể/quan hệ (vd: claude-sonnet-5-5).",
     "providerPlaceholder": "Chọn provider",
     "modelPlaceholder": "Chọn model",
     "minConfidence": "Độ tin cậy tối thiểu",

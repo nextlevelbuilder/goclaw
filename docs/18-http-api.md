@@ -464,13 +464,13 @@ Override body:
 {
   "provider_id": "0193a5b0-7000-7000-8000-000000000123",
   "provider_type": "openrouter",
-  "model_id": "anthropic/claude-sonnet-4-5",
+  "model_id": "anthropic/claude-sonnet-5.5",
   "pricing": {
-    "input": "0.000003",
-    "output": "0.000015",
-    "cache_read": "0.0000003",
-    "cache_write": "0.00000375",
-    "reasoning": "0.000015",
+    "input": "0.000002",
+    "output": "0.00001",
+    "cache_read": "0.0000001",
+    "cache_write": "0.0000025",
+    "reasoning": "0.00001",
     "request": "0",
     "image": "0",
     "web_search": "0"
@@ -1579,7 +1579,7 @@ Usage cap policy body:
   "agent_id": "optional-agent-uuid",
   "provider_id": "optional-provider-uuid",
   "provider_type": "openrouter",
-  "model_id": "anthropic/claude-sonnet-4-5",
+  "model_id": "anthropic/claude-sonnet-5.5",
   "window": "day",
   "max_tokens": 500000,
   "max_cost_usd": 25,

@@ -226,7 +226,7 @@ Triggers an agent with an input prompt. Available in all editions.
   "input": "Summarize the latest metrics",
   "session_key": "user-123-session",
   "user_id": "ext-user-456",
-  "model": "claude-opus-4-5",
+  "model": "claude-opus-5-5",
   "mode": "sync",
   "callback_url": "",
   "metadata": {}

@@ -44,7 +44,7 @@
     "provider": "Extraction Provider",
     "model": "Extraction Model",
     "providerTip": "LLM provider used for extracting entities from memory.",
-    "modelTip": "Model for entity/relation extraction (e.g. claude-sonnet-4-20250514).",
+    "modelTip": "Model for entity/relation extraction (e.g. claude-sonnet-5-5).",
     "providerPlaceholder": "Select provider",
     "modelPlaceholder": "Select model",
     "minConfidence": "Min Confidence",

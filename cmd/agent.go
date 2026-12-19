@@ -224,7 +224,7 @@ func selectModel(providerID string) (string, error) {
 	resp, err := gatewayHTTPGet("/v1/providers/" + url.PathEscape(providerID) + "/models")
 	if err != nil {
 		// Fallback: manual model input if provider doesn't support model listing
-		model, promptErr := promptString("Model name", "e.g. claude-sonnet-4-20250514", "")
+		model, promptErr := promptString("Model name", "e.g. claude-sonnet-5-5", "")
 		if promptErr != nil || model == "" {
 			return "", fmt.Errorf("cancelled")
 		}
@@ -235,7 +235,7 @@ func selectModel(providerID string) (string, error) {
 	var models []httpProviderModel
 	if err := json.Unmarshal(raw, &models); err != nil || len(models) == 0 {
 		// Fallback to manual input
-		model, promptErr := promptString("Model name", "e.g. claude-sonnet-4-20250514", "")
+		model, promptErr := promptString("Model name", "e.g. claude-sonnet-5-5", "")
 		if promptErr != nil || model == "" {
 			return "", fmt.Errorf("cancelled")
 		}
