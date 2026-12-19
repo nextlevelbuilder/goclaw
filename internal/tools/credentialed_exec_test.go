@@ -317,6 +317,51 @@ func TestApplyCommandKeywordAllowlistRequiresSubcommandForPositions(t *testing.T
 	}
 }
 
+func TestApplyCommandKeywordAllowlistPositionalArgWithEquals(t *testing.T) {
+	ghPatterns, _ := json.Marshal([]string{`\bsecret\b`})
+	rules := []config.CommandKeywordAllowlistRule{
+		{
+			ID:           "github-positional-content",
+			Command:      "gh",
+			Subcommands:  []string{"issue create"},
+			ArgPositions: []int{0},
+			Keywords:     []string{"secret"},
+		},
+	}
+
+	tests := []struct {
+		name     string
+		arg      string
+		wantMask string
+	}{
+		{
+			name:     "keyword before equals",
+			arg:      "secret=value",
+			wantMask: "__allowlisted_keyword__=value",
+		},
+		{
+			name:     "keyword after equals",
+			arg:      "note=secret",
+			wantMask: "note=__allowlisted_keyword__",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sanitized, audits := applyCommandKeywordAllowlist("gh", []string{"issue", "create", tt.arg}, rules)
+			if sanitized[2] != tt.wantMask {
+				t.Fatalf("sanitized[2] = %q, want %q", sanitized[2], tt.wantMask)
+			}
+			if got := matchesBinaryDeny(sanitized, ghPatterns); got != "" {
+				t.Fatalf("matchesBinaryDeny(%v) = %q, want empty", sanitized, got)
+			}
+			if len(audits) != 1 {
+				t.Fatalf("audit count = %d, want 1", len(audits))
+			}
+		})
+	}
+}
+
 func TestResolveAndMatchBinaryUsesConfiguredExecutablePath(t *testing.T) {
 	t.Setenv("PATH", "/usr/bin")
 	binDir := t.TempDir()
