@@ -362,10 +362,7 @@ func (s *SQLiteVaultStore) ListDocsNeedingBodyIndex(ctx context.Context, tenantI
 
 // Search performs LIKE-based search on vault documents (no FTS/vector in lite).
 func (s *SQLiteVaultStore) Search(ctx context.Context, opts store.VaultSearchOptions) ([]store.VaultSearchResult, error) {
-	query := opts.Query
-	if len(query) > 500 {
-		query = query[:500] // F10: query length cap
-	}
+	query := truncateRunes(opts.Query, 500) // F10: query length cap
 	if query == "" {
 		return nil, nil
 	}
