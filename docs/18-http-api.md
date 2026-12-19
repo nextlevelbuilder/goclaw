@@ -1284,13 +1284,25 @@ typed token/key blobs.
 | `PUT` | `/v1/cli-credentials/{id}/agent-credentials/{agentId}` | Set agent credential |
 | `DELETE` | `/v1/cli-credentials/{id}/agent-credentials/{agentId}` | Delete agent credential |
 
-Typed git request body:
+Typed `git` / `gh` request body (`pat`, `ssh_key`, or `github_app`):
 
 ```json
 {
   "credential_type": "pat",
   "host_scope": "github.com",
   "blob": { "token": "ghp_..." }
+}
+```
+
+```json
+{
+  "credential_type": "github_app",
+  "host_scope": "github.com",
+  "blob": {
+    "app_id": "123456",
+    "installation_id": "78901234",
+    "private_key": "-----BEGIN RSA PRIVATE KEY-----\n...\n-----END RSA PRIVATE KEY-----\n"
+  }
 }
 ```
 

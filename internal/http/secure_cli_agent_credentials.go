@@ -8,6 +8,7 @@ import (
 
 	"github.com/nextlevelbuilder/goclaw/internal/i18n"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
+	"github.com/nextlevelbuilder/goclaw/internal/tools"
 )
 
 type agentCredentialEntry struct {
@@ -172,6 +173,7 @@ func (h *SecureCLIHandler) handleSetAgentCredentials(w http.ResponseWriter, r *h
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": i18n.T(locale, i18n.MsgInternalError, err.Error())})
 			return
 		}
+		tools.ResetGitHubAppTokenCache()
 		emitAudit(h.msgBus, r, "secure_cli.agent_credentials.updated", "secure_cli_agent_credentials", binaryID.String()+"/"+agentID.String()+"#"+*credType)
 		h.emitCacheInvalidate("")
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -225,6 +227,7 @@ func (h *SecureCLIHandler) handleDeleteAgentCredentials(w http.ResponseWriter, r
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": i18n.T(locale, i18n.MsgInternalError, err.Error())})
 		return
 	}
+	tools.ResetGitHubAppTokenCache()
 	emitAudit(h.msgBus, r, "secure_cli.agent_credentials.deleted", "secure_cli_agent_credentials", binaryID.String()+"/"+agentID.String())
 	h.emitCacheInvalidate("")
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})

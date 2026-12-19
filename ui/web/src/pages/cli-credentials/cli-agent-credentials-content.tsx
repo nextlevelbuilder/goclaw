@@ -29,6 +29,8 @@ export function CLIAgentCredentialsContent({ binary, onClose }: Props) {
   const { agents } = useAgents();
   const { agentCredentials, loading, getCredential, setCredential, deleteCredential } = useCliAgentCredentials(binary.id);
   const isGit = binary.adapter_name === "git";
+  const isGh = binary.adapter_name === "gh" || binary.binary_name === "gh";
+  const supportsTyped = isGit || isGh;
 
   const [view, setView] = useState<ViewState>("list");
   const [editEntry, setEditEntry] = useState<CLIAgentCredential | null>(null);
@@ -36,12 +38,16 @@ export function CLIAgentCredentialsContent({ binary, onClose }: Props) {
   const [envEntries, setEnvEntries] = useState<ManualEnvEntry[]>([]);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
-  const [gitType, setGitType] = useState<GitCredentialType>("pat");
+  const [gitType, setGitType] = useState<GitCredentialType>(isGit ? "pat" : "env");
   const [gitHostScope, setGitHostScope] = useState("github.com");
   const [gitToken, setGitToken] = useState("");
   const [gitPrivateKey, setGitPrivateKey] = useState("");
+  const [gitAppId, setGitAppId] = useState("");
+  const [gitInstallationId, setGitInstallationId] = useState("");
   const [gitErrorKey, setGitErrorKey] = useState<string | undefined>();
   const [gitHasExistingSecret, setGitHasExistingSecret] = useState(false);
+  const [gitInitialType, setGitInitialType] = useState<GitCredentialType | undefined>();
+  const [gitInitialHostScope, setGitInitialHostScope] = useState<string | undefined>();
 
   const agentNameMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -54,11 +60,15 @@ export function CLIAgentCredentialsContent({ binary, onClose }: Props) {
     setAgentId("");
     setEnvEntries([]);
     setGitType(isGit ? "pat" : "env");
-    setGitHostScope(isGit ? "github.com" : "");
+    setGitHostScope(supportsTyped ? "github.com" : "");
     setGitToken("");
     setGitPrivateKey("");
+    setGitAppId("");
+    setGitInstallationId("");
     setGitErrorKey(undefined);
     setGitHasExistingSecret(false);
+    setGitInitialType(undefined);
+    setGitInitialHostScope(undefined);
   };
 
   useEffect(() => {
@@ -79,13 +89,22 @@ export function CLIAgentCredentialsContent({ binary, onClose }: Props) {
     try {
       const res = await getCredential(entry.agent_id);
       setEnvEntries(entriesFromEnv(res.env));
-      if (isGit) {
+      if (supportsTyped) {
         const nextType = (res.credential_type ?? "env") as GitCredentialType;
-        setGitType(nextType === "pat" || nextType === "ssh_key" ? nextType : "env");
-        setGitHostScope(res.host_scope ?? "github.com");
+        const resolvedType: GitCredentialType =
+          nextType === "pat" || nextType === "ssh_key" || nextType === "github_app"
+            ? nextType
+            : "env";
+        const resolvedScope = res.host_scope ?? "github.com";
+        setGitType(resolvedType);
+        setGitHostScope(resolvedScope);
+        setGitInitialType(resolvedType);
+        setGitInitialHostScope(resolvedScope);
         setGitHasExistingSecret(!!res.has_secret);
         setGitToken("");
         setGitPrivateKey("");
+        setGitAppId("");
+        setGitInstallationId("");
       }
     } catch {
       setEnvEntries([]);
@@ -96,12 +115,16 @@ export function CLIAgentCredentialsContent({ binary, onClose }: Props) {
     if (!agentId) return;
     setGitErrorKey(undefined);
     const result = buildAgentCredentialPayload({
-      isGit,
+      isGit: supportsTyped,
       type: gitType,
       hostScope: gitHostScope,
       token: gitToken,
       privateKey: gitPrivateKey,
+      appId: gitAppId,
+      installationId: gitInstallationId,
       hasExistingSecret: gitHasExistingSecret,
+      initialType: gitInitialType,
+      initialHostScope: gitInitialHostScope,
       envEntries,
       isNewEntry: editEntry === null,
     });
@@ -170,6 +193,10 @@ export function CLIAgentCredentialsContent({ binary, onClose }: Props) {
             setGitToken={setGitToken}
             gitPrivateKey={gitPrivateKey}
             setGitPrivateKey={setGitPrivateKey}
+            gitAppId={gitAppId}
+            setGitAppId={setGitAppId}
+            gitInstallationId={gitInstallationId}
+            setGitInstallationId={setGitInstallationId}
             gitErrorKey={gitErrorKey}
             gitHasExistingSecret={gitHasExistingSecret}
           />

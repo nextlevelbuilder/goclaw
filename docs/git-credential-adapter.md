@@ -12,17 +12,22 @@ authentication from a stable, single env var — credentials live in
 URLs. Pasting a PAT into `GIT_TOKEN` did nothing, which surprised users and
 silently failed every clone.
 
-The typed `git` adapter accepts either a **Personal Access Token (PAT)** or an
-**SSH private key**, validates it server-side, then injects it into the spawned
-`git` process via a transient mechanism that never touches disk or argv.
+The typed `git` adapter accepts a **Personal Access Token (PAT)**, an **SSH
+private key**, or a **GitHub App** (`app_id`, `installation_id`, RSA PEM private
+key), validates it server-side, then injects it into the spawned `git` process
+via a transient mechanism that never touches disk or argv. The `gh` adapter
+supports the same `github_app` (and `pat`) credentials and automatically mints
+and caches short-lived 1-hour installation access tokens as `GH_TOKEN` (for
+`github.com`) or `GH_ENTERPRISE_TOKEN` + `GH_HOST` (for GitHub Enterprise Server).
 
 ## When to use which credential type
 
-| Type      | Use when                                                                        | Limits                                                       |
-| --------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| **PAT**   | GitHub/GitLab/Gitea over HTTPS. You already have a `ghp_…` or `glpat-…` token.  | Token must be unscoped to specific repos, OR cover all repos goclaw will touch. |
-| **SSH**   | Self-hosted git over SSH. You manage `~/.ssh/known_hosts` or accept TOFU risk.  | Passphrase-protected keys are NOT supported (see below).     |
-| **Env**   | Legacy path — you have a custom env-var-driven workflow.                        | Loses host-scoped routing; same trust profile as other CLIs. |
+| Type           | Use when                                                                        | Limits                                                       |
+| -------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| **PAT**        | GitHub/GitLab/Gitea over HTTPS. You already have a `ghp_…` or `glpat-…` token.  | Token must be unscoped to specific repos, OR cover all repos goclaw will touch. |
+| **SSH**        | Self-hosted git over SSH. You manage `~/.ssh/known_hosts` or accept TOFU risk.  | Passphrase-protected keys are NOT supported (see below).     |
+| **GitHub App** | Bot/agent identity on GitHub.com or GHES with short-lived 1-hour installation tokens (works for both `git` and `gh`). | Requires an unencrypted RSA PEM private key (PKCS#1 or PKCS#8). |
+| **Env**        | Legacy path — you have a custom env-var-driven workflow.                        | Loses host-scoped routing; same trust profile as other CLIs. |
 
 ## Adding an agent credential (UI)
 
