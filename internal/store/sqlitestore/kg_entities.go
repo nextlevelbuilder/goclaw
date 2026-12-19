@@ -147,9 +147,7 @@ func (s *SQLiteKnowledgeGraphStore) ListEntities(ctx context.Context, agentID, u
 }
 
 func (s *SQLiteKnowledgeGraphStore) SearchEntities(ctx context.Context, agentID, userID, query string, limit int) ([]store.Entity, error) {
-	if len(query) > 500 {
-		query = query[:500]
-	}
+	query = truncateRunes(query, 500)
 	if limit <= 0 {
 		limit = 20
 	}

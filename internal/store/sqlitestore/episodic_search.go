@@ -16,9 +16,7 @@ import (
 // Scoring: 1.0 base, +0.2 if l0_abstract matches, +0.1 if key_topics matches.
 func (s *SQLiteEpisodicStore) Search(ctx context.Context, query string, agentID, userID string, opts store.EpisodicSearchOptions) ([]store.EpisodicSearchResult, error) {
 	// F10: cap query to prevent degenerate LIKE patterns
-	if len(query) > 500 {
-		query = query[:500]
-	}
+	query = truncateRunes(query, 500)
 
 	maxResults := opts.MaxResults
 	if maxResults <= 0 {

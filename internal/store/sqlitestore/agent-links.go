@@ -307,9 +307,7 @@ func (s *SQLiteAgentLinkStore) SearchDelegateTargets(ctx context.Context, fromAg
 	if limit <= 0 {
 		limit = 5
 	}
-	if len(query) > 500 {
-		query = query[:500] // F10: cap query length
-	}
+	query = truncateRunes(query, 500) // F10: cap query length
 	likePattern := "%" + escapeLike(strings.ToLower(query)) + "%"
 	tenantFilter := delegateTenantFilter(ctx)
 	if !store.IsCrossTenant(ctx) {
