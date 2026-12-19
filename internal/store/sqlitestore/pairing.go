@@ -291,13 +291,14 @@ func (s *SQLitePairingStore) MigrateGroupChatID(ctx context.Context, channel, ol
 	}
 
 	// 2. sessions: update session_key and user_id
+	sessionPattern := "%:" + escapeLike(channel) + ":%:" + escapeLike(oldChatID) + "%"
 	if _, err := tx.ExecContext(ctx,
 		`UPDATE sessions
 		 SET session_key = REPLACE(session_key, ':' || ?, ':' || ?),
 		     user_id = REPLACE(user_id, ':' || ?, ':' || ?)
-		 WHERE session_key LIKE '%:telegram:%:' || ? || '%'
+		 WHERE session_key LIKE ? ESCAPE '\'
 		   AND tenant_id = ?`,
-		oldChatID, newChatID, oldChatID, newChatID, oldChatID, tid,
+		oldChatID, newChatID, oldChatID, newChatID, sessionPattern, tid,
 	); err != nil {
 		return fmt.Errorf("migrate sessions: %w", err)
 	}
