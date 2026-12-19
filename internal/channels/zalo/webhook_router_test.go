@@ -168,7 +168,7 @@ func TestStart_WebhookMode_VerificationFailedIsNonFatal(t *testing.T) {
 		case strings.HasSuffix(r.URL.Path, "/getMe"):
 			_, _ = w.Write([]byte(`{"ok":true,"result":{"id":"bot-1","display_name":"ZaloBot"}}`))
 		case strings.HasSuffix(r.URL.Path, "/setWebhook"):
-			_, _ = w.Write([]byte(`{"ok":true,"result":{"url":"https://bot.example.com/zalo/webhook/zalo-verify","verification":{"ok":false,"message":"endpoint unreachable"}}}`))
+			_, _ = w.Write([]byte(`{"ok":true,"result":{"url":"https://bot.example.com/zalo/webhook/zalo-verify","verification":{"ok":false,"outcome":"http_error","status_code":502,"hint":"upstream bad gateway"}}}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -195,6 +195,12 @@ func TestStart_WebhookMode_VerificationFailedIsNonFatal(t *testing.T) {
 
 	if !ch.IsRunning() {
 		t.Error("expected channel to be running even when verification.ok=false")
+	}
+	detail := ch.HealthSnapshot().Detail
+	for _, want := range []string{"http_error", "status=502", "upstream bad gateway"} {
+		if !strings.Contains(detail, want) {
+			t.Errorf("HealthSnapshot().Detail = %q, want substring %q", detail, want)
+		}
 	}
 }
 
@@ -342,8 +348,8 @@ func TestWebhookRouter_RoutingAuthAndDispatch(t *testing.T) {
 		t.Errorf("invalid JSON status = %d, want 400", rec.Code)
 	}
 
-	// 5. Valid text update to inst-1 → 200 and dispatched to mb1.
-	textPayload := `{"event_name":"message.text.received","message":{"message_id":"m1","text":"hello webhook","from":{"id":"u1","display_name":"Alice"},"chat":{"id":"c1","chat_type":"PRIVATE"}}}`
+	// 5. Valid text update wrapped in Zalo API envelope to inst-1 → 200 and dispatched to mb1.
+	textPayload := `{"ok":true,"result":{"event_name":"message.text.received","message":{"message_id":"m1","text":"hello webhook","from":{"id":"u1","display_name":"Alice"},"chat":{"id":"c1","chat_type":"PRIVATE"}}}}`
 	req = httptest.NewRequest(http.MethodPost, "/zalo/webhook/inst-1", bytes.NewBufferString(textPayload))
 	req.Header.Set("X-Bot-Api-Secret-Token", "secret-instance-1")
 	rec = httptest.NewRecorder()
@@ -362,7 +368,7 @@ func TestWebhookRouter_RoutingAuthAndDispatch(t *testing.T) {
 		t.Errorf("unexpected inbound text msg: %+v", msg)
 	}
 
-	// 6. Valid image update to inst-1 → 200 and dispatched to mb1.
+	// 6. Valid image update (flat fallback) to inst-1 → 200 and dispatched to mb1.
 	imgPayload := `{"event_name":"message.image.received","message":{"message_id":"m2","photo":"` + imgSrv.URL + `/pic.png","caption":"look","from":{"id":"u1","display_name":"Alice"},"chat":{"id":"c1","chat_type":"PRIVATE"}}}`
 	req = httptest.NewRequest(http.MethodPost, "/zalo/webhook/inst-1", bytes.NewBufferString(imgPayload))
 	req.Header.Set("X-Bot-Api-Secret-Token", "secret-instance-1")

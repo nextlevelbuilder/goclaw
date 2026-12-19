@@ -139,8 +139,15 @@ func (c *Channel) Start(ctx context.Context) error {
 			return fmt.Errorf("zalo setWebhook failed: %w", err)
 		}
 		if res != nil && res.Verification != nil && !res.Verification.OK {
-			slog.Warn("zalo setWebhook verification failed", "instance", c.Name(), "message", res.Verification.Message)
-			c.MarkFailed("Zalo webhook verification failed", res.Verification.Message, channels.ChannelFailureKindNetwork, true)
+			detail := res.Verification.detail()
+			slog.Warn("zalo setWebhook verification failed",
+				"instance", c.Name(),
+				"outcome", res.Verification.Outcome,
+				"status_code", res.Verification.StatusCode,
+				"hint", res.Verification.Hint,
+				"detail", detail,
+			)
+			c.MarkFailed("Zalo webhook verification failed", detail, channels.ChannelFailureKindNetwork, true)
 		}
 
 		c.SetRunning(true)
@@ -575,8 +582,31 @@ type zaloUpdate struct {
 }
 
 type zaloWebhookVerification struct {
-	OK      bool   `json:"ok"`
-	Message string `json:"message,omitempty"`
+	OK         bool   `json:"ok"`
+	Outcome    string `json:"outcome,omitempty"`
+	Hint       string `json:"hint,omitempty"`
+	StatusCode int    `json:"status_code,omitempty"`
+	Message    string `json:"message,omitempty"`
+}
+
+func (v *zaloWebhookVerification) detail() string {
+	if v == nil {
+		return ""
+	}
+	var parts []string
+	if v.Outcome != "" {
+		parts = append(parts, v.Outcome)
+	}
+	if v.StatusCode != 0 {
+		parts = append(parts, fmt.Sprintf("status=%d", v.StatusCode))
+	}
+	if v.Hint != "" {
+		parts = append(parts, v.Hint)
+	}
+	if v.Message != "" {
+		parts = append(parts, v.Message)
+	}
+	return strings.Join(parts, ": ")
 }
 
 type zaloSetWebhookResult struct {

@@ -113,8 +113,20 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 
+	var envelope struct {
+		Result json.RawMessage `json:"result"`
+	}
+	if err := json.Unmarshal(body, &envelope); err != nil {
+		http.Error(w, "invalid JSON", http.StatusBadRequest)
+		return
+	}
+
 	var update zaloUpdate
-	if err := json.Unmarshal(body, &update); err != nil {
+	rawUpdate := body
+	if len(envelope.Result) > 0 && string(envelope.Result) != "null" {
+		rawUpdate = envelope.Result
+	}
+	if err := json.Unmarshal(rawUpdate, &update); err != nil {
 		http.Error(w, "invalid JSON", http.StatusBadRequest)
 		return
 	}
