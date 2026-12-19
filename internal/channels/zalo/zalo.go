@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nextlevelbuilder/goclaw/internal/bus"
@@ -50,8 +51,11 @@ type Channel struct {
 	blockReply    *bool
 	chatBehavior  *config.ChatBehaviorConfig
 	stopCh        chan struct{}
+	stopOnce      sync.Once
 	client        *http.Client
 	pollClient    *http.Client
+	// webhookSecretRejected: webhook_url was set but the secret is unusable.
+	webhookSecretRejected bool
 	// pairingService, pairingDebounce are inherited from channels.BaseChannel.
 }
 
@@ -61,11 +65,12 @@ func New(cfg config.ZaloConfig, msgBus *bus.MessageBus, pairingSvc store.Pairing
 		return nil, fmt.Errorf("zalo token is required")
 	}
 
+	// An unusable secret must not stop instances that already had webhook_url
+	// saved while it was ignored: they keep polling.
 	webhookURL := strings.TrimSpace(cfg.WebhookURL)
-	if webhookURL != "" {
-		if len(cfg.WebhookSecret) < 8 || len(cfg.WebhookSecret) > 256 {
-			return nil, fmt.Errorf("zalo webhook_secret must be between 8 and 256 bytes when webhook_url is configured")
-		}
+	secretRejected := webhookURL != "" && (len(cfg.WebhookSecret) < 8 || len(cfg.WebhookSecret) > 256)
+	if secretRejected {
+		webhookURL = ""
 	}
 
 	base := channels.NewBaseChannel("zalo", msgBus, cfg.AllowFrom)
@@ -100,6 +105,8 @@ func New(cfg config.ZaloConfig, msgBus *bus.MessageBus, pairingSvc store.Pairing
 		stopCh:        make(chan struct{}),
 		client:        &http.Client{Timeout: 60 * time.Second},
 		pollClient:    &http.Client{Timeout: 0},
+
+		webhookSecretRejected: secretRejected,
 	}
 	ch.SetPairingService(pairingSvc)
 	return ch, nil
@@ -154,6 +161,9 @@ func (c *Channel) Start(ctx context.Context) error {
 		return nil
 	}
 
+	if c.webhookSecretRejected {
+		slog.Warn("zalo webhook_url ignored: webhook_secret must be between 8 and 256 bytes, falling back to polling", "instance", c.Name())
+	}
 	slog.Info("starting zalo bot (polling mode)", "instance", c.Name())
 	if err := c.deleteWebhook(); err != nil {
 		slog.Warn("zalo deleteWebhook failed (continuing with polling)", "instance", c.Name(), "error", err)
@@ -172,7 +182,7 @@ func (c *Channel) Stop(_ context.Context) error {
 	if c.webhookURL != "" {
 		WebhookRouter().Unregister(c.Name(), c)
 	}
-	close(c.stopCh)
+	c.stopOnce.Do(func() { close(c.stopCh) })
 	c.SetRunning(false)
 	return nil
 }

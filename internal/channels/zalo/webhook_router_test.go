@@ -22,28 +22,28 @@ func TestNew_WebhookSecretValidation(t *testing.T) {
 	mb := bus.New()
 
 	tests := []struct {
-		name    string
-		cfg     config.ZaloConfig
-		wantErr bool
+		name        string
+		cfg         config.ZaloConfig
+		wantPolling bool
 	}{
 		{
 			name: "polling mode without secret is valid",
 			cfg:  config.ZaloConfig{Token: "tok"},
 		},
 		{
-			name:    "webhook_url without secret fails",
-			cfg:     config.ZaloConfig{Token: "tok", WebhookURL: "https://example.com"},
-			wantErr: true,
+			name:        "webhook_url without secret falls back to polling",
+			cfg:         config.ZaloConfig{Token: "tok", WebhookURL: "https://example.com"},
+			wantPolling: true,
 		},
 		{
-			name:    "webhook_secret too short (<8 bytes) fails",
-			cfg:     config.ZaloConfig{Token: "tok", WebhookURL: "https://example.com", WebhookSecret: "1234567"},
-			wantErr: true,
+			name:        "webhook_secret too short (<8 bytes) falls back to polling",
+			cfg:         config.ZaloConfig{Token: "tok", WebhookURL: "https://example.com", WebhookSecret: "1234567"},
+			wantPolling: true,
 		},
 		{
-			name:    "webhook_secret too long (>256 bytes) fails",
-			cfg:     config.ZaloConfig{Token: "tok", WebhookURL: "https://example.com", WebhookSecret: strings.Repeat("a", 257)},
-			wantErr: true,
+			name:        "webhook_secret too long (>256 bytes) falls back to polling",
+			cfg:         config.ZaloConfig{Token: "tok", WebhookURL: "https://example.com", WebhookSecret: strings.Repeat("a", 257)},
+			wantPolling: true,
 		},
 		{
 			name: "webhook_secret 8 bytes is valid",
@@ -58,19 +58,61 @@ func TestNew_WebhookSecretValidation(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			ch, err := New(tc.cfg, mb, nil)
-			if tc.wantErr {
-				if err == nil {
-					t.Fatalf("expected error, got nil")
-				}
-				return
-			}
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
-			if ch == nil {
-				t.Fatal("expected non-nil channel")
+			wantURL := tc.cfg.WebhookURL
+			if tc.wantPolling {
+				wantURL = ""
+			}
+			if ch.webhookURL != wantURL {
+				t.Errorf("webhookURL = %q, want %q", ch.webhookURL, wantURL)
 			}
 		})
+	}
+}
+
+func TestStartStop_InvalidWebhookSecretPollsAndStopsTwice(t *testing.T) {
+	var setWebhookCalls, getUpdatesCalls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/getMe"):
+			_, _ = w.Write([]byte(`{"ok":true,"result":{"id":"bot-1","display_name":"ZaloBot"}}`))
+		case strings.HasSuffix(r.URL.Path, "/setWebhook"):
+			setWebhookCalls.Add(1)
+			_, _ = w.Write([]byte(`{"ok":true,"result":{}}`))
+		case strings.HasSuffix(r.URL.Path, "/getUpdates"):
+			getUpdatesCalls.Add(1)
+			time.Sleep(5 * time.Millisecond)
+			_, _ = w.Write([]byte(`{"ok":true,"result":[]}`))
+		default:
+			_, _ = w.Write([]byte(`{"ok":true,"result":{}}`))
+		}
+	}))
+	defer srv.Close()
+	swapAPIBase(t, srv.URL)
+
+	ch, err := New(config.ZaloConfig{Token: "tok", WebhookURL: "https://bot.example.com"}, bus.New(), nil)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	ch.SetName("zalo-fallback")
+	if err := ch.Start(context.Background()); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	for deadline := time.Now().Add(2 * time.Second); getUpdatesCalls.Load() == 0 && time.Now().Before(deadline); {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if getUpdatesCalls.Load() == 0 {
+		t.Error("expected polling when webhook_secret is missing")
+	}
+	if got := setWebhookCalls.Load(); got != 0 {
+		t.Errorf("setWebhook calls = %d, want 0", got)
+	}
+	for range 2 {
+		if err := ch.Stop(context.Background()); err != nil {
+			t.Fatalf("Stop: %v", err)
+		}
 	}
 }
 
