@@ -124,7 +124,11 @@ func registerProviders(registry *providers.Registry, cfg *config.Config, modelRe
 	}
 
 	if cfg.Providers.Perplexity.APIKey != "" {
-		registry.Register(providers.NewOpenAIProvider("perplexity", cfg.Providers.Perplexity.APIKey, "https://api.perplexity.ai", "sonar-pro"))
+		pplxProv := providers.NewOpenAIProvider("perplexity", cfg.Providers.Perplexity.APIKey, "https://api.perplexity.ai", "sonar-pro")
+		pplxProv.WithExtraHeaders(map[string]string{
+			"X-Pplx-Integration": "goclaw",
+		})
+		registry.Register(pplxProv)
 		slog.Info("registered provider", "name", "perplexity")
 	}
 
@@ -492,6 +496,10 @@ func registerProvidersFromDB(registry *providers.Registry, provStore store.Provi
 			prov.WithThinkingEnabled(store.ParseThinkingEnabled(p.Settings))
 			if p.ProviderType == store.ProviderOpenRouter || p.ProviderType == store.ProviderRequesty {
 				prov.WithSiteInfo("https://goclaw.sh", "GoClaw")
+			} else if p.ProviderType == store.ProviderPerplexity && (p.APIBase == "" || strings.Contains(strings.ToLower(base), "api.perplexity.ai")) {
+				prov.WithExtraHeaders(map[string]string{
+					"X-Pplx-Integration": "goclaw",
+				})
 			}
 			registry.RegisterForTenant(p.TenantID, prov)
 		}
