@@ -92,7 +92,11 @@ func downloadFromURLContext(ctx context.Context, url string, maxBytes int64) (st
 		}
 		if attempt < downloadMaxRetries {
 			slog.Debug("discord: retrying download", "url", url, "attempt", attempt, "error", err)
-			time.Sleep(time.Duration(attempt) * time.Second)
+			select {
+			case <-ctx.Done():
+				return "", ctx.Err()
+			case <-time.After(time.Duration(attempt) * time.Second):
+			}
 		}
 	}
 	if err != nil {
