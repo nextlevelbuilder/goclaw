@@ -44,7 +44,7 @@
     "provider": "提取Provider",
     "model": "提取模型",
     "providerTip": "用于从记忆中提取实体的LLM Provider。",
-    "modelTip": "实体/关系提取模型（如claude-sonnet-4-20250514）。",
+    "modelTip": "实体/关系提取模型（如claude-sonnet-5-5）。",
     "providerPlaceholder": "选择Provider",
     "modelPlaceholder": "选择模型",
     "minConfidence": "最低置信度",

@@ -30,7 +30,7 @@ func (h *ProvidersHandler) HandleVerifyProviderForTest(w http.ResponseWriter, r 
 // handleVerifyProvider tests a provider+model combination with a minimal LLM call.
 //
 //	POST /v1/providers/{id}/verify
-//	Body: {"model": "anthropic/claude-sonnet-4"}
+//	Body: {"model": "anthropic/claude-sonnet-5.5"}
 //	Response: {"valid": true} or {"valid": false, "error": "..."}
 func (h *ProvidersHandler) handleVerifyProvider(w http.ResponseWriter, r *http.Request) {
 	locale := extractLocale(r)

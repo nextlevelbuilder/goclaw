@@ -189,7 +189,7 @@ func fetchOpenAIModels(ctx context.Context, apiBase, apiKey string, extraHeaders
 }
 
 // fetchRequestyModels lists Requesty managed policies (GET /models/managed,
-// curated ids such as "claude-sonnet-4-5") followed by the key's model catalog
+// curated ids such as "claude-sonnet-5-5") followed by the key's model catalog
 // from GET /models ("vendor/model" ids). The managed list is best effort; the
 // catalog call validates the key, so its error is returned.
 func fetchRequestyModels(ctx context.Context, apiBase, apiKey string) ([]ModelInfo, error) {

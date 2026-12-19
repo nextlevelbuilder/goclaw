@@ -210,7 +210,7 @@ func (p *OpenAIProvider) schemaProviderName() string {
 }
 
 // resolveModel returns the model ID to use for a request.
-// For OpenRouter, model IDs require a provider prefix (e.g. "anthropic/claude-sonnet-4-5-20250929").
+// For OpenRouter, model IDs require a provider prefix (e.g. "anthropic/claude-sonnet-5.5").
 // If the caller passes an unprefixed model, fall back to the provider's default.
 // After alias resolution, checks the registry for forward-compat specs.
 func (p *OpenAIProvider) resolveModel(model string) string {

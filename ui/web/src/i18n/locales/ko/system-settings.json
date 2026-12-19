@@ -50,7 +50,7 @@
     "provider": "추출 공급자",
     "model": "추출 모델",
     "providerTip": "메모리에서 엔티티를 추출하는 데 사용되는 LLM 공급자입니다.",
-    "modelTip": "엔티티/관계 추출 모델 (예: claude-sonnet-4-20250514).",
+    "modelTip": "엔티티/관계 추출 모델 (예: claude-sonnet-5-5).",
     "providerPlaceholder": "공급자 선택",
     "modelPlaceholder": "모델 선택",
     "minConfidence": "최소 신뢰도",
