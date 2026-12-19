@@ -141,7 +141,7 @@ func getApkVersion(ctx context.Context, name string) string {
 
 // listPipPackages returns pip3-installed packages via JSON output.
 func listPipPackages(ctx context.Context) []PackageInfo {
-	out, err := packageListCommandCombinedOutput(ctx, "pip3", "list", "--format", "json")
+	out, err := packageListCommandCombinedOutput(ctx, pipExecutable(), "list", "--format", "json")
 	if err != nil {
 		return nil
 	}

@@ -33,16 +33,17 @@ func dropPipBSPFlag(args []string) []string {
 	return out
 }
 
-// pipRunInstall runs `pip3 <args...>` where args includes the PEP 668
+// pipRunInstall runs `pip <args...>` (resolved through pipExecutable, so the
+// Windows pip3 -> pip alias applies) where args includes the PEP 668
 // --break-system-packages flag. If pip rejects the flag as an unknown option
 // (pip < 23.0, issue #956), the command is retried once without it. Returns
 // the combined output of the final attempt. Success-path overhead is zero
 // extra subprocesses.
 func pipRunInstall(ctx context.Context, args []string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, pipBinary, args...)
+	cmd := exec.CommandContext(ctx, pipExecutable(), args...)
 	out, err := cmd.CombinedOutput()
 	if err != nil && pipRejectsBSPFlag(out) {
-		cmd = exec.CommandContext(ctx, pipBinary, dropPipBSPFlag(args)...)
+		cmd = exec.CommandContext(ctx, pipExecutable(), dropPipBSPFlag(args)...)
 		out, err = cmd.CombinedOutput()
 	}
 	return out, err
