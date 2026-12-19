@@ -136,6 +136,7 @@ export function InlineEditText({
   }, [draft, value, minLength, onSave, onValidationError, safeSetDraft, safeSetEditing, safeSetSaving]);
 
   const onKeyDown = useCallback((e: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (e.key === "Escape") {
       e.preventDefault();
       cancel();
