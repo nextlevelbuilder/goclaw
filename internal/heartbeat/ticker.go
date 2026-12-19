@@ -276,6 +276,7 @@ func (t *Ticker) runOne(ctx context.Context, hb store.AgentHeartbeat) {
 		}
 	}
 
+retryLoop:
 	for attempt := range maxAttempts {
 		outCh := t.runAgent(ctx, agent.RunRequest{
 			SessionKey:        sessionKey,
@@ -304,7 +305,13 @@ func (t *Ticker) runOne(ctx context.Context, hb store.AgentHeartbeat) {
 		lastErr = outcome.Err
 		if attempt < maxAttempts-1 {
 			// Exponential backoff between retries.
-			time.Sleep(time.Duration(1<<uint(attempt)) * time.Second)
+			timer := time.NewTimer(time.Duration(1<<uint(attempt)) * time.Second)
+			select {
+			case <-timer.C:
+			case <-t.stopCh:
+				timer.Stop()
+				break retryLoop
+			}
 		}
 	}
 
