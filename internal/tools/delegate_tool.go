@@ -239,8 +239,8 @@ func (t *DelegateTool) Parameters() map[string]any {
 			},
 			"mode": map[string]any{
 				"type":        "string",
-				"enum":        []string{"async", "sync"},
-				"description": "async: fire-and-forget (default), sync: wait for completion",
+				"enum":        []string{"sync", "async"},
+				"description": "sync: wait for the result in this run (default). async: fire-and-forget; the result is announced in a later run and is not visible here",
 			},
 			"timeout": map[string]any{
 				"type":        "integer",
@@ -274,7 +274,10 @@ func (t *DelegateTool) Execute(ctx context.Context, args map[string]any) *Result
 	task, _ := args["task"].(string)
 	mode, _ := args["mode"].(string)
 	if mode == "" {
-		mode = "async"
+		// An omitted mode used to dispatch asynchronously and tell the caller
+		// it would be notified. That result arrives in a later announce run,
+		// so the waiting turn never sees it. Sync is the default; async is opt-in.
+		mode = "sync"
 	}
 	timeoutSec := 300
 	if ts, ok := args["timeout"].(float64); ok && int(ts) > 0 {
