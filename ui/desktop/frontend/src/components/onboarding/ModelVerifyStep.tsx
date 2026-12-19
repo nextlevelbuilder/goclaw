@@ -33,9 +33,9 @@ export function ModelVerifyStep({ provider, initialModel, onBack, onComplete }: 
       .get<{ models?: { id: string; name?: string }[] }>(`/v1/providers/${provider.id}/models`)
       .then((res) => {
         console.info('[models] response:', res)
-        const ids = (res.models ?? []).map((m) => m.id)
-        setModels(ids)
-        if (!model && ids.length > 0) setModel(ids[0])
+        // Leave the choice to the user: the list is newest first, so its first
+        // entry may be a specialised model their key cannot use.
+        setModels((res.models ?? []).map((m) => m.id))
       })
       .catch((err) => {
         console.warn('[models] fetch failed:', err)

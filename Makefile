@@ -3,7 +3,7 @@ COMMIT_SHA ?= $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
 LDFLAGS  = -s -w -X github.com/nextlevelbuilder/goclaw/cmd.Version=$(VERSION) -X github.com/nextlevelbuilder/goclaw/cmd.CommitSHA=$(COMMIT_SHA)
 BINARY   = goclaw
 
-.PHONY: build build-full build-tui run clean version up up-build down logs reset test vet check-web dev migrate setup ci desktop-dev desktop-build desktop-dmg test-hooks test-hooks-unit test-hooks-e2e test-hooks-chaos test-hooks-rbac test-hooks-tracing
+.PHONY: models-snapshot build build-full build-tui run clean version up up-build down logs reset test vet check-web dev migrate setup ci desktop-dev desktop-build desktop-dmg test-hooks test-hooks-unit test-hooks-e2e test-hooks-chaos test-hooks-rbac test-hooks-tracing
 
 # Build backend only (API-only, no embedded web UI)
 build:
@@ -89,6 +89,10 @@ logs:
 reset: version-file
 	$(COMPOSE) down -v
 	GOCLAW_VERSION=$(VERSION) $(COMPOSE) up -d --pull always
+
+# Refresh the embedded models.dev catalog (run before a release)
+models-snapshot:
+	go run ./internal/modelsdev/gen internal/modelsdev/snapshot.json.gz
 
 test:
 	go test -race -timeout=5m ./...

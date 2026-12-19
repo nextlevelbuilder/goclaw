@@ -442,7 +442,7 @@ LLM provider management. API keys are encrypted with AES-256-GCM in the database
 | Method | Path | Description |
 |--------|------|-------------|
 | `POST` | `/v1/providers/{id}/verify` | Test provider+model with minimal LLM call |
-| `GET` | `/v1/providers/{id}/models` | List models plus any known reasoning capability metadata |
+| `GET` | `/v1/providers/{id}/models` | List models (from [models.dev](02-providers.md#model-lists-modelsdev) or the provider) plus any known reasoning capability metadata |
 | `POST` | `/v1/providers/{id}/verify-embedding` | Verify embedding model configuration |
 | `GET` | `/v1/providers/{id}/codex-pool-activity` | Provider-level Codex pool activity |
 | `GET` | `/v1/embedding/status` | Check global embedding availability |

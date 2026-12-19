@@ -423,6 +423,12 @@ func (c *Config) applyEnvOverrides() {
 		c.Tools.Browser.Enabled = true
 	}
 
+	// models.dev catalog (model pickers)
+	envStr("GOCLAW_MODEL_CATALOG_URL", &c.ModelCatalog.URL)
+	if v := os.Getenv("GOCLAW_MODEL_CATALOG_DISABLE_FETCH"); v != "" {
+		c.ModelCatalog.DisableFetch = v == "true" || v == "1"
+	}
+
 	// Cron job execution
 	envStr("GOCLAW_CRON_JOB_TIMEOUT", &c.Cron.JobTimeout)
 }

@@ -67,26 +67,25 @@ func (h *ProvidersHandler) handleListProviderModels(w http.ResponseWriter, r *ht
 		return
 	}
 
-	// Ollama: use native /api/tags for richer metadata (parameter size, quantization, family).
-	// ProviderOllama has no API key; ProviderOllamaCloud requires one but both use the same endpoint.
-	if p.ProviderType == store.ProviderOllama || p.ProviderType == store.ProviderOllamaCloud {
-		ctx, cancel := context.WithTimeout(r.Context(), time.Duration(loadProviderRequestTimeoutSec(r.Context(), h.sysConfigStore))*time.Second)
-		defer cancel()
-		apiBase := h.resolveAPIBase(p)
-		if apiBase == "" {
-			apiBase = "http://localhost:11434"
-		}
-		models, err := h.fetchOllamaModels(ctx, apiBase, p.APIKey)
-		if err != nil {
-			slog.Warn("providers.models.ollama", "provider", p.Name, "error", err)
-			respond([]ModelInfo{})
-			return
-		}
-		respond(models)
+	// models.dev is the source for every provider it covers at its own endpoint.
+	// Anything else (proxies, self-hosted, uncovered providers) is asked directly.
+	apiBase := h.resolveAPIBase(p)
+	catalogID, catalogFirst := h.catalogProvider(p.ProviderType, apiBase)
+	catalog := h.catalogModels(p.ProviderType, catalogID)
+	if catalogFirst && len(catalog) > 0 {
+		respond(catalog)
 		return
 	}
 
-	if p.APIKey == "" {
+	// Vertex credentials are a service-account JSON, not a bearer key, and its
+	// endpoint has no OpenAI-style model listing: never send them upstream here.
+	if p.ProviderType == store.ProviderVertex {
+		respond(catalog)
+		return
+	}
+
+	isOllama := p.ProviderType == store.ProviderOllama || p.ProviderType == store.ProviderOllamaCloud
+	if p.APIKey == "" && !isOllama {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T(locale, i18n.MsgRequired, "API key")})
 		return
 	}
@@ -94,54 +93,47 @@ func (h *ProvidersHandler) handleListProviderModels(w http.ResponseWriter, r *ht
 	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(loadProviderRequestTimeoutSec(r.Context(), h.sysConfigStore))*time.Second)
 	defer cancel()
 
-	var models []ModelInfo
-
-	switch p.ProviderType {
-	case store.ProviderAnthropicNative:
-		models, err = fetchAnthropicModels(ctx, p.APIKey, h.resolveAPIBase(p))
-	case store.ProviderGeminiNative:
-		models, err = fetchGeminiModels(ctx, p.APIKey)
-	case store.ProviderBailian:
-		models = bailianModels()
-	case store.ProviderDashScope:
-		models = dashScopeModels()
-	case store.ProviderMiniMax:
-		models = minimaxModels()
-	case store.ProviderZai, store.ProviderZaiCoding:
-		models = zaiModels()
-	case store.ProviderAIMLAPI:
-		models = aimlapiModels()
-	case store.ProviderRequesty:
-		models, err = fetchRequestyModels(ctx, openAIModelsAPIBase(p.ProviderType, h.resolveAPIBase(p)), p.APIKey)
-	default:
-		// All other types use OpenAI-compatible /models endpoint
-		apiBase := openAIModelsAPIBase(p.ProviderType, h.resolveAPIBase(p))
-		models, err = fetchOpenAIModels(ctx, apiBase, p.APIKey, openAIModelsExtraHeaders(p.ProviderType))
-	}
-
+	models, err := h.fetchLiveModels(ctx, p, apiBase)
 	if err != nil {
 		slog.Warn("providers.models", "provider", p.Name, "error", err)
-		// Return empty list instead of error — provider may not support /models
-		respond([]ModelInfo{})
+	}
+	if len(models) == 0 {
+		// The provider may not support model listing; an empty list is not an error.
+		respond(catalog)
 		return
 	}
+	respond(models)
+}
 
-	// Retire stale MiniMax text suggestions only for catalogs whose MiniMax
-	// entries are managed here. Provider-owned catalogs such as Bailian may
-	// intentionally expose older models and must remain unchanged.
+// fetchLiveModels asks the provider's own API which models it serves.
+func (h *ProvidersHandler) fetchLiveModels(ctx context.Context, p *store.LLMProviderData, apiBase string) ([]ModelInfo, error) {
+	var models []ModelInfo
+	var err error
+	switch p.ProviderType {
+	case store.ProviderOllama, store.ProviderOllamaCloud:
+		// Native /api/tags has richer metadata (parameter size, quantization, family).
+		if apiBase == "" {
+			apiBase = "http://localhost:11434"
+		}
+		return h.fetchOllamaModels(ctx, apiBase, p.APIKey)
+	case store.ProviderAnthropicNative:
+		models, err = fetchAnthropicModels(ctx, p.APIKey, apiBase)
+	case store.ProviderGeminiNative:
+		models, err = fetchGeminiModels(ctx, p.APIKey)
+	case store.ProviderRequesty:
+		models, err = fetchRequestyModels(ctx, openAIModelsAPIBase(p.ProviderType, apiBase), p.APIKey)
+	default:
+		// All other types use OpenAI-compatible /models endpoint
+		models, err = fetchOpenAIModels(ctx, openAIModelsAPIBase(p.ProviderType, apiBase), p.APIKey, openAIModelsExtraHeaders(p.ProviderType))
+	}
+	if err != nil {
+		return nil, err
+	}
+	// Gateways keep listing retired MiniMax text models; suggest current ones only.
 	if p.ProviderType == store.ProviderMiniMax || p.ProviderType == store.ProviderOpenRouter {
 		models = currentMiniMaxTextModels(models)
 	}
-	respond(withReasoningCapabilities(models))
-}
-
-func aimlapiModels() []ModelInfo {
-	models := providers.AIMLAPIChatModels()
-	result := make([]ModelInfo, 0, len(models))
-	for _, model := range models {
-		result = append(result, ModelInfo{ID: model, Name: model})
-	}
-	return result
+	return withReasoningCapabilities(models), nil
 }
 
 func openAIModelsAPIBase(providerType, apiBase string) string {
