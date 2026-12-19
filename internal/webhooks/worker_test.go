@@ -593,6 +593,91 @@ func TestRetryAfterHonored(t *testing.T) {
 	}
 }
 
+// TestRetryAfterHTTPDateAndOverflow verifies 429 Retry-After supports HTTP-date
+// values and caps huge integer values without overflowing time.Duration.
+func TestRetryAfterHTTPDateAndOverflow(t *testing.T) {
+	security.SetAllowLoopbackForTest(true)
+	defer security.SetAllowLoopbackForTest(false)
+
+	tests := []struct {
+		name     string
+		header   func(now time.Time) string
+		minDelay time.Duration
+		maxDelay time.Duration
+	}{
+		{
+			name: "http-date future",
+			header: func(now time.Time) string {
+				return now.UTC().Add(10 * time.Minute).Format(http.TimeFormat)
+			},
+			minDelay: 9*time.Minute + 50*time.Second,
+			maxDelay: 10*time.Minute + 10*time.Second,
+		},
+		{
+			name: "http-date capped at retryAfterCap",
+			header: func(now time.Time) string {
+				return now.UTC().Add(12 * time.Hour).Format(http.TimeFormat)
+			},
+			minDelay: retryAfterCap - 5*time.Second,
+			maxDelay: retryAfterCap + 5*time.Second,
+		},
+		{
+			name: "duration overflow integer",
+			header: func(now time.Time) string {
+				return "9223372037" // overflows int64 nanoseconds when multiplied by time.Second
+			},
+			minDelay: retryAfterCap - 5*time.Second,
+			maxDelay: retryAfterCap + 5*time.Second,
+		},
+		{
+			name: "int64 overflow integer",
+			header: func(now time.Time) string {
+				return "99999999999999999999999"
+			},
+			minDelay: retryAfterCap - 5*time.Second,
+			maxDelay: retryAfterCap + 5*time.Second,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			now := time.Now()
+			raValue := tc.header(now)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Retry-After", raValue)
+				w.WriteHeader(http.StatusTooManyRequests)
+			}))
+			defer srv.Close()
+
+			agentID := uuid.New()
+			call := newTestCall(srv.URL, &agentID)
+			prevResp, _ := json.Marshal(callbackPayload{Output: "output"})
+			call.Response = prevResp
+
+			wh, _ := newTestWebhook(call.WebhookID, testEncKey)
+			callStore := newStubCallStore(call)
+			whStore := &stubWebhookStore{wh: wh}
+			w := newTestWorker(callStore, whStore)
+
+			before := time.Now()
+			w.execute(context.Background(), call, call.TenantID, "test-lease")
+
+			if callStore.lastUpdate == nil {
+				t.Fatal("UpdateStatusCAS never called")
+			}
+			gotStatus, _ := callStore.lastUpdate["status"].(string)
+			if gotStatus != "queued" {
+				t.Errorf("429: status=%q, want queued", gotStatus)
+			}
+			nextAt, _ := callStore.lastUpdate["next_attempt_at"].(time.Time)
+			delay := nextAt.Sub(before)
+			if delay < tc.minDelay || delay > tc.maxDelay {
+				t.Errorf("Retry-After=%q → delay=%v, want [%v, %v]", raValue, delay, tc.minDelay, tc.maxDelay)
+			}
+		})
+	}
+}
+
 // TestFourXxPermanentFailed verifies non-429 4xx leads to status=failed (no retry).
 func TestFourXxPermanentFailed(t *testing.T) {
 	security.SetAllowLoopbackForTest(true)
