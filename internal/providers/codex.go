@@ -396,6 +396,16 @@ func (p *CodexProvider) processSSEEvent(event *codexSSEEvent, result *ChatRespon
 			}
 		}
 
+	case "response.failed", "error":
+		return codexStreamError(event)
+	}
+	return nil
+}
+
+// codexStreamError converts a "response.failed" or "error" SSE event into an error.
+// It returns nil for any other event type.
+func codexStreamError(event *codexSSEEvent) error {
+	switch event.Type {
 	case "response.failed":
 		errMsg := "codex: response failed during generation"
 		if event.Response != nil && event.Response.Error != nil {
