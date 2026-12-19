@@ -60,18 +60,16 @@ func (p *AnthropicProvider) buildRawBlock(blockType string, result *ChatResponse
 	case "tool_use":
 		if len(result.ToolCalls) > 0 {
 			tc := result.ToolCalls[len(result.ToolCalls)-1]
-			// Parse accumulated JSON for this tool call
-			args := make(map[string]any)
-			for i, rawJSON := range toolCallJSON {
-				if i == len(result.ToolCalls)-1 && rawJSON != "" {
-					_ = json.Unmarshal([]byte(rawJSON), &args)
-				}
+			var input any = map[string]any{}
+			rawJSON := strings.TrimSpace(toolCallJSON[len(result.ToolCalls)-1])
+			if rawJSON != "" && rawJSON[0] == '{' && json.Valid([]byte(rawJSON)) {
+				input = json.RawMessage(rawJSON)
 			}
 			block := map[string]any{
 				"type":  "tool_use",
 				"id":    tc.ID,
 				"name":  tc.Name,
-				"input": args,
+				"input": input,
 			}
 			if b, err := json.Marshal(block); err == nil {
 				return b
