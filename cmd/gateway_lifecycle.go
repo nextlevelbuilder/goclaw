@@ -12,6 +12,7 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/cache"
 	"github.com/nextlevelbuilder/goclaw/internal/channels"
 	"github.com/nextlevelbuilder/goclaw/internal/channels/bitrix24"
+	"github.com/nextlevelbuilder/goclaw/internal/channels/zalo"
 	"github.com/nextlevelbuilder/goclaw/internal/config"
 	"github.com/nextlevelbuilder/goclaw/internal/edition"
 	"github.com/nextlevelbuilder/goclaw/internal/heartbeat"
@@ -477,6 +478,16 @@ func (d *gatewayDeps) runLifecycle(
 	// is idempotent (first-claim-wins via CompareAndSwap), so this is a no-op
 	// if a bitrix24 Channel already claimed the route in the loop above.
 	if router := bitrix24.WebhookRouter(); router != nil {
+		if path, handler := router.ClaimWebhookRoute(); path != "" && handler != nil {
+			mux.Handle(path, handler)
+			slog.Info("webhook route mounted on gateway", "path", path)
+		}
+	}
+
+	// Zalo: claim+mount the shared webhook router directly so instances added
+	// dynamically after gateway startup can receive POST /zalo/webhook/{instance}.
+	// ClaimWebhookRoute is idempotent (first-claim-wins via CompareAndSwap).
+	if router := zalo.WebhookRouter(); router != nil {
 		if path, handler := router.ClaimWebhookRoute(); path != "" && handler != nil {
 			mux.Handle(path, handler)
 			slog.Info("webhook route mounted on gateway", "path", path)
