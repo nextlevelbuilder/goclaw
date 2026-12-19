@@ -73,6 +73,23 @@ skills/read-pdf/SKILL.md  →  slug = "read-pdf"
 
 Renaming the directory creates a new skill entry. Same directory = upsert existing.
 
+### Dependency declarations
+
+GoClaw also reads optional `deps` and `exclude_deps` fields directly from `SKILL.md`.
+
+When `deps` is present, it replaces dependency auto-scan results. It does not add to them. Use a block list such as:
+
+```yaml
+deps:
+  - pip:requests>=2.31
+  - npm:typescript
+  - system:ffmpeg
+```
+
+The loader accepts flat block lists and quoted items. Flow-style lists such as `deps: [pip:requests]` are not supported. Use `exclude_deps` without `deps` to filter false positives from auto-scan.
+
+In the GoClaw repository, see `docs/14-skills-runtime.md`, section 9, for prefix semantics, validation, and the complete YAML subset.
+
 ## Description Examples
 
 **Good — specific with triggers:**
