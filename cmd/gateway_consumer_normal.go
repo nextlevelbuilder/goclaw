@@ -46,12 +46,8 @@ func processNormalMessage(
 	agentLoop, err := deps.Agents.Get(ctx, agentID)
 	if err != nil {
 		slog.Warn("inbound: agent not found", "agent", agentID, "channel", msg.Channel, "error", err)
+		// Safe sentence only. The raw lookup error stays in the log above.
 		errContent := formatAgentError(err)
-		if deps.ChannelMgr != nil {
-			if ct := deps.ChannelMgr.ChannelTypeForName(msg.Channel); isExternalChannel(ct) {
-				errContent = ""
-			}
-		}
 		deps.MsgBus.PublishOutbound(bus.OutboundMessage{
 			Channel:  msg.Channel,
 			ChatID:   msg.ChatID,
@@ -559,15 +555,10 @@ func processNormalMessage(
 				return
 			}
 			slog.Error("inbound: agent run failed", "error", outcome.Err, "channel", channel)
-			// Suppress technical error text on public-facing channels (FB, Telegram, etc.)
-			// Empty Content still triggers placeholder/typing cleanup downstream.
+			// Same sanitized sentence on every channel. formatAgentError never
+			// copies provider payloads, credentials, or stack traces; those stay
+			// in the log line above. Empty content is reserved for cancels.
 			errContent := formatAgentError(outcome.Err)
-			if deps.ChannelMgr != nil {
-				if ct := deps.ChannelMgr.ChannelTypeForName(channel); isExternalChannel(ct) {
-					slog.Info("inbound: suppressed error for external channel", "channel", channel, "type", ct)
-					errContent = ""
-				}
-			}
 			deps.MsgBus.PublishOutbound(bus.OutboundMessage{
 				Channel:  channel,
 				ChatID:   chatID,
