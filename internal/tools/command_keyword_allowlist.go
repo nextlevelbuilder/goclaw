@@ -49,6 +49,7 @@ func applyCommandKeywordAllowlist(command string, args []string, rules []config.
 		}
 		for i := argStart; i < len(out); i++ {
 			argName, valueIndex, inlineValue, ok := commandKeywordArgValue(out, i, argNames)
+			isInlineFlag := ok && valueIndex == i
 			if !ok {
 				if _, positional := argPositions[i-argStart]; positional {
 					argName = "argPositions[" + strconv.Itoa(i-argStart) + "]"
@@ -68,7 +69,7 @@ func applyCommandKeywordAllowlist(command string, args []string, rules []config.
 			if len(hits) == 0 {
 				continue
 			}
-			if valueIndex == i {
+			if isInlineFlag {
 				prefix := out[i][:strings.Index(out[i], "=")+1]
 				out[i] = prefix + masked
 			} else {
