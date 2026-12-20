@@ -91,7 +91,7 @@ The agent loop also uses this metadata for parallel tool-call scheduling. Only r
 
 | Tool | Description |
 |---|---|
-| `web_search` | Search the web (Exa, Tavily, Brave, DuckDuckGo provider chain) |
+| `web_search` | Search the web (Exa, Tavily, Brave, Parallel, Serply, SearchApi, DuckDuckGo provider chain) |
 | `web_fetch` | Fetch and parse a URL (HTML → Markdown); domain allow/block policy |
 
 ### Memory (`group:memory`)

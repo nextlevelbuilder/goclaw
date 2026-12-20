@@ -82,6 +82,7 @@
         "brave": "Brave Search",
         "parallel": "Parallel",
         "serply": "Serply",
+        "searchapi": "SearchApi",
         "duckduckgo": "DuckDuckGo"
       },
       "apiKey": "API Key",
