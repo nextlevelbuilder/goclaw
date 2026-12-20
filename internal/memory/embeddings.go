@@ -10,6 +10,7 @@ import (
 	"math"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/nextlevelbuilder/goclaw/internal/config"
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
@@ -109,6 +110,21 @@ func ChunkText(text string, maxChunkLen, overlap int) []TextChunk {
 			}
 		}
 
+		// A single line longer than the limit (minified JSON, a pasted log line,
+		// base64) would otherwise become one oversized chunk and make the whole
+		// embedding batch fail on the provider's input-token limit.
+		for len(line) > maxChunkLen {
+			cut := splitLineAt(line, maxChunkLen)
+			if current.Len() > 0 {
+				current.WriteString("\n")
+			}
+			current.WriteString(line[:cut])
+			flush(lineNum)
+			// The rest of the line still belongs to lineNum.
+			startLine = lineNum
+			line = line[cut:]
+		}
+
 		if current.Len() > 0 {
 			current.WriteString("\n")
 		}
@@ -125,6 +141,20 @@ func ChunkText(text string, maxChunkLen, overlap int) []TextChunk {
 	}
 
 	return chunks
+}
+
+// splitLineAt returns the byte offset at which to cut line so the head is at
+// most limit bytes: after the last space in the second half of the window when
+// there is one, otherwise at the last rune boundary.
+func splitLineAt(line string, limit int) int {
+	cut := limit
+	if i := strings.LastIndexByte(line[:cut], ' '); i >= limit/2 {
+		return i + 1
+	}
+	for cut > 0 && !utf8.RuneStart(line[cut]) {
+		cut--
+	}
+	return cut
 }
 
 // EmbeddingProvider generates vector embeddings for text.
