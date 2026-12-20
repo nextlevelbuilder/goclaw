@@ -1,10 +1,15 @@
 package otelexport
 
 import (
+	"context"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/nextlevelbuilder/goclaw/internal/store"
@@ -105,5 +110,66 @@ func TestConfig_Protocols(t *testing.T) {
 		if tc.valid && cfg.Endpoint == "" {
 			t.Errorf("protocol %q: expected valid config", tc.protocol)
 		}
+	}
+}
+
+func TestExporter_ExportSpans_PreviewUTF8Truncation(t *testing.T) {
+	sr := tracetest.NewSpanRecorder()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sr))
+	defer func() { _ = tp.Shutdown(context.Background()) }()
+
+	exp := &Exporter{
+		provider: tp,
+		tracer:   tp.Tracer("goclaw"),
+	}
+
+	// 499 ASCII bytes + 3-byte UTF-8 rune ("世") spans byte offset 500.
+	inputPreview := strings.Repeat("a", 499) + "世界"
+	// 200 3-byte UTF-8 runes = 600 bytes; byte offset 500 falls inside a rune.
+	outputPreview := strings.Repeat("你", 200)
+
+	exp.ExportSpans(context.Background(), []store.SpanData{{
+		ID:            uuid.New(),
+		TraceID:       uuid.New(),
+		SpanType:      "llm_call",
+		Name:          "utf8-preview-test",
+		StartTime:     time.Now(),
+		InputPreview:  inputPreview,
+		OutputPreview: outputPreview,
+	}})
+
+	spans := sr.Ended()
+	if len(spans) != 1 {
+		t.Fatalf("expected 1 ended span, got %d", len(spans))
+	}
+
+	attrs := make(map[string]string)
+	for _, attr := range spans[0].Attributes() {
+		attrs[string(attr.Key)] = attr.Value.AsString()
+	}
+
+	gotIn, ok := attrs["goclaw.input_preview"]
+	if !ok {
+		t.Fatal("missing goclaw.input_preview attribute")
+	}
+	if !utf8.ValidString(gotIn) {
+		t.Errorf("goclaw.input_preview is invalid UTF-8: %q", gotIn)
+	}
+	wantIn := strings.Repeat("a", 499) + "..."
+	if gotIn != wantIn {
+		t.Errorf("goclaw.input_preview = %q (len %d), want %q (len %d)", gotIn, len(gotIn), wantIn, len(wantIn))
+	}
+
+	gotOut, ok := attrs["goclaw.output_preview"]
+	if !ok {
+		t.Fatal("missing goclaw.output_preview attribute")
+	}
+	if !utf8.ValidString(gotOut) {
+		t.Errorf("goclaw.output_preview is invalid UTF-8: %q", gotOut)
+	}
+	// 500 / 3 = 166 runes (498 bytes) + "..."
+	wantOut := strings.Repeat("你", 166) + "..."
+	if gotOut != wantOut {
+		t.Errorf("goclaw.output_preview = %q (len %d), want %q (len %d)", gotOut, len(gotOut), wantOut, len(wantOut))
 	}
 }

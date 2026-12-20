@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"time"
+	"unicode/utf8"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -155,18 +156,10 @@ func (e *Exporter) exportSpan(ctx context.Context, s store.SpanData) {
 		attrs = append(attrs, attribute.String("goclaw.agent_id", s.AgentID.String()))
 	}
 	if s.InputPreview != "" {
-		preview := s.InputPreview
-		if len(preview) > 500 {
-			preview = preview[:500] + "..."
-		}
-		attrs = append(attrs, attribute.String("goclaw.input_preview", preview))
+		attrs = append(attrs, attribute.String("goclaw.input_preview", truncatePreview(s.InputPreview, 500)))
 	}
 	if s.OutputPreview != "" {
-		preview := s.OutputPreview
-		if len(preview) > 500 {
-			preview = preview[:500] + "..."
-		}
-		attrs = append(attrs, attribute.String("goclaw.output_preview", preview))
+		attrs = append(attrs, attribute.String("goclaw.output_preview", truncatePreview(s.OutputPreview, 500)))
 	}
 
 	// Create parent context if parent span exists
@@ -242,4 +235,16 @@ func uuidToSpanID(id [16]byte) trace.SpanID {
 	var sid trace.SpanID
 	copy(sid[:], id[8:16])
 	return sid
+}
+
+// truncatePreview truncates s to at most maxBytes without splitting a multi-byte UTF-8 rune.
+func truncatePreview(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	cut := maxBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "..."
 }
