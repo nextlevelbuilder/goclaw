@@ -53,6 +53,9 @@ func ChunkText(text string, maxChunkLen, overlap int) []TextChunk {
 	// overlapLines holds trailing lines from the previous chunk to prepend to the next.
 	var overlapLines []string
 	overlapStartLine := 0
+	// seedLen is the length of the overlap that flush left in current, so the
+	// split below can tell new text from the seed.
+	seedLen := 0
 
 	flush := func(endLine int) {
 		content := strings.TrimSpace(current.String())
@@ -97,6 +100,7 @@ func ChunkText(text string, maxChunkLen, overlap int) []TextChunk {
 		} else {
 			startLine = endLine + 1
 		}
+		seedLen = current.Len()
 	}
 
 	for i, line := range lines {
@@ -114,10 +118,18 @@ func ChunkText(text string, maxChunkLen, overlap int) []TextChunk {
 		// base64) would otherwise become one oversized chunk and make the whole
 		// embedding batch fail on the provider's input-token limit.
 		for len(line) > maxChunkLen {
-			cut := splitLineAt(line, maxChunkLen)
+			// Flush the text before this line so a piece is never appended to
+			// an almost full chunk. Only the overlap seed stays, and the piece
+			// takes the room left after it.
+			if current.Len() > seedLen {
+				flush(lineNum - 1)
+			}
+			limit := maxChunkLen
 			if current.Len() > 0 {
+				limit -= current.Len() + 1
 				current.WriteString("\n")
 			}
+			cut := splitLineAt(line, limit)
 			current.WriteString(line[:cut])
 			flush(lineNum)
 			// The rest of the line still belongs to lineNum.
@@ -145,14 +157,18 @@ func ChunkText(text string, maxChunkLen, overlap int) []TextChunk {
 
 // splitLineAt returns the byte offset at which to cut line so the head is at
 // most limit bytes: after the last space in the second half of the window when
-// there is one, otherwise at the last rune boundary.
+// there is one, otherwise at the last rune boundary. The head is always at
+// least one rune, even when limit is smaller than that rune.
 func splitLineAt(line string, limit int) int {
-	cut := limit
+	cut := max(limit, 0)
 	if i := strings.LastIndexByte(line[:cut], ' '); i >= limit/2 {
 		return i + 1
 	}
 	for cut > 0 && !utf8.RuneStart(line[cut]) {
 		cut--
+	}
+	if cut == 0 {
+		_, cut = utf8.DecodeRuneInString(line)
 	}
 	return cut
 }

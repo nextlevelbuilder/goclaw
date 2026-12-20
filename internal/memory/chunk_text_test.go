@@ -48,3 +48,44 @@ func TestChunkTextSplitsOversizedLine(t *testing.T) {
 		})
 	}
 }
+
+// Text already in the chunk is flushed before a long line is split, so a piece
+// of the line is never appended to an almost full chunk.
+func TestChunkTextFlushesBeforeSplittingLongLine(t *testing.T) {
+	const maxLen = 1000
+	long := strings.Repeat("alpha beta gamma ", 600)
+	cases := map[string]string{
+		"intro within overlap": "short intro",
+		"intro above overlap":  strings.TrimSpace(strings.Repeat("intro ", 150)),
+	}
+	for name, intro := range cases {
+		t.Run(name, func(t *testing.T) {
+			chunks := ChunkText(intro+"\n"+long, maxLen, 100)
+			if chunks[0].Text != intro || chunks[0].EndLine != 1 {
+				t.Fatalf("first chunk = %+v, want the intro alone", chunks[0])
+			}
+			for _, c := range chunks {
+				if len(c.Text) > maxLen {
+					t.Fatalf("chunk of %d bytes exceeds limit %d", len(c.Text), maxLen)
+				}
+			}
+		})
+	}
+}
+
+// A limit smaller than one rune still moves the cut forward by a whole rune,
+// so ChunkText cannot loop forever on a tiny max_chunk_len.
+func TestSplitLineAtTakesAtLeastOneRune(t *testing.T) {
+	if got := splitLineAt("记忆检索", 2); got != len("记") {
+		t.Fatalf("splitLineAt = %d, want %d", got, len("记"))
+	}
+	chunks := ChunkText("记忆检索", 2, 0)
+	if len(chunks) != 4 {
+		t.Fatalf("got %d chunks, want one per rune: %+v", len(chunks), chunks)
+	}
+	for _, c := range chunks {
+		if utf8.RuneCountInString(c.Text) != 1 {
+			t.Fatalf("chunk %q is not a single rune", c.Text)
+		}
+	}
+}
