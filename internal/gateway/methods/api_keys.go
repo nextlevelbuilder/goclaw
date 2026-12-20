@@ -86,6 +86,11 @@ func (m *APIKeysMethods) handleCreate(ctx context.Context, client *gateway.Clien
 		}
 	}
 
+	if params.ExpiresIn != nil && *params.ExpiresIn < 0 {
+		client.SendResponse(protocol.NewErrorResponse(req.ID, protocol.ErrInvalidRequest, i18n.T(locale, i18n.MsgInvalidRequest, "expires_in must be non-negative")))
+		return
+	}
+
 	// Non-admin callers always bind the key to their own user_id.
 	ownerID := params.OwnerID
 	if !permissions.HasMinRole(client.Role(), permissions.RoleAdmin) {

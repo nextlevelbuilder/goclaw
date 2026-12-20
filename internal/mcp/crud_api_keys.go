@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/google/uuid"
@@ -65,6 +66,18 @@ func handleAPIKeysCreate(apiKeys store.APIKeyStore) mcpserver.ToolHandlerFunc {
 			return toolError("api_keys.create", err)
 		}
 
+		var expiresAt *time.Time
+		if raw, ok := req.GetArguments()["expires_in"]; ok && raw != nil {
+			expiresIn := req.GetFloat("expires_in", 0)
+			if expiresIn < 0 || math.IsNaN(expiresIn) || math.IsInf(expiresIn, 0) {
+				return toolError("api_keys.create", fmt.Errorf("expires_in must be non-negative"))
+			}
+			if expiresIn > 0 {
+				t := time.Now().Add(time.Duration(expiresIn) * time.Second)
+				expiresAt = &t
+			}
+		}
+
 		rawKey := make([]byte, apiKeyRawBytes)
 		if _, err := rand.Read(rawKey); err != nil {
 			return toolError("api_keys.create", fmt.Errorf("generate key: %w", err))
@@ -72,12 +85,6 @@ func handleAPIKeysCreate(apiKeys store.APIKeyStore) mcpserver.ToolHandlerFunc {
 		rawKeyHex := hex.EncodeToString(rawKey)
 		hash := sha256.Sum256([]byte(rawKeyHex))
 		keyHash := hex.EncodeToString(hash[:])
-
-		var expiresAt *time.Time
-		if expiresIn := req.GetFloat("expires_in", 0); expiresIn > 0 {
-			t := time.Now().Add(time.Duration(expiresIn) * time.Second)
-			expiresAt = &t
-		}
 
 		data := &store.APIKeyData{
 			ID:        store.GenNewID(),
