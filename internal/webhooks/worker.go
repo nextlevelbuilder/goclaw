@@ -587,15 +587,13 @@ func (w *WebhookWorker) classifyAndUpdate(
 			return
 		}
 		// Respect Retry-After header if provided.
+		now := time.Now()
 		delay := DelayFor(newAttempts)
-		if ra := resp.Header.Get("Retry-After"); ra != "" {
-			if secs, err := strconv.ParseInt(strings.TrimSpace(ra), 10, 64); err == nil && secs > 0 {
-				raDelay := min(time.Duration(secs)*time.Second, retryAfterCap)
-				delay = raDelay
-			}
+		if raDelay, ok := parseRetryAfter(resp.Header.Get("Retry-After"), now); ok {
+			delay = raDelay
 		}
 		errMsg := fmt.Sprintf("http %d", code)
-		nextAt := time.Now().Add(delay)
+		nextAt := now.Add(delay)
 		updates := map[string]any{
 			"status":          "queued",
 			"attempts":        newAttempts,
@@ -641,6 +639,34 @@ func (w *WebhookWorker) classifyAndUpdate(
 		errMsg := fmt.Sprintf("http %d", code)
 		w.handleSendError(ctx, call, tenantID, newAttempts, lease, errMsg, nil)
 	}
+}
+
+// parseRetryAfter parses an HTTP Retry-After header (delta-seconds or HTTP-date)
+// and caps the resulting delay at retryAfterCap without overflowing time.Duration.
+func parseRetryAfter(ra string, now time.Time) (time.Duration, bool) {
+	ra = strings.TrimSpace(ra)
+	if ra == "" {
+		return 0, false
+	}
+	if secs, err := strconv.ParseInt(ra, 10, 64); err == nil {
+		if secs <= 0 {
+			return 0, false
+		}
+		if secs >= int64(retryAfterCap/time.Second) {
+			return retryAfterCap, true
+		}
+		return time.Duration(secs) * time.Second, true
+	} else if errors.Is(err, strconv.ErrRange) && secs > 0 {
+		return retryAfterCap, true
+	}
+	if t, err := http.ParseTime(ra); err == nil {
+		d := t.Sub(now)
+		if d <= 0 {
+			return 0, false
+		}
+		return min(d, retryAfterCap), true
+	}
+	return 0, false
 }
 
 // handleSendError routes a network or 5xx error to retry or dead based on attempt count.
