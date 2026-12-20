@@ -49,6 +49,10 @@ func DefaultRetryConfig() RetryConfig {
 	}
 }
 
+// maxRetryAfter bounds how long a server-provided Retry-After can block a retry.
+// A RetryConfig.MaxDelay above it takes precedence.
+const maxRetryAfter = 60 * time.Second
+
 // HTTPError represents an HTTP error with status code and optional Retry-After.
 type HTTPError struct {
 	Status     int
@@ -160,7 +164,7 @@ func computeDelay(cfg RetryConfig, attempt int, err error) time.Duration {
 	// Check for Retry-After header
 	var httpErr *HTTPError
 	if errors.As(err, &httpErr) && httpErr.RetryAfter > 0 {
-		return httpErr.RetryAfter
+		return min(httpErr.RetryAfter, max(cfg.MaxDelay, maxRetryAfter))
 	}
 
 	// Exponential backoff: minDelay * 2^(attempt-1)

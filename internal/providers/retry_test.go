@@ -154,6 +154,21 @@ func TestComputeDelay_RetryAfterOverride(t *testing.T) {
 	}
 }
 
+func TestComputeDelay_RetryAfterCapped(t *testing.T) {
+	cfg := DefaultRetryConfig()
+	err := &HTTPError{Status: 429, RetryAfter: 24 * time.Hour}
+
+	if d := computeDelay(cfg, 1, err); d != 60*time.Second {
+		t.Fatalf("expected capped Retry-After: got %v, want 1m0s", d)
+	}
+
+	// A MaxDelay above the default ceiling raises the cap.
+	cfg.MaxDelay = 5 * time.Minute
+	if d := computeDelay(cfg, 1, err); d != 5*time.Minute {
+		t.Fatalf("expected MaxDelay cap: got %v, want 5m0s", d)
+	}
+}
+
 // --- ParseRetryAfter ---
 
 func TestParseRetryAfter(t *testing.T) {
