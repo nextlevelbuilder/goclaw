@@ -360,3 +360,116 @@ func TestDiscoverResponseTooLarge(t *testing.T) {
 		t.Fatal("expected error for oversized response, got nil")
 	}
 }
+
+// TestDiscoverRFC9728IssuerWithPath verifies RFC 8414 §3 path insertion when
+// RFC 9728 authorization_servers returns an issuer URL with a path component
+// (e.g. Keycloak /realms/myrealm or Okta /oauth2/default).
+func TestDiscoverRFC9728IssuerWithPath(t *testing.T) {
+	security.SetAllowLoopbackForTest(true)
+	defer security.SetAllowLoopbackForTest(false)
+
+	var asSrv *httptest.Server
+	asSrv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/.well-known/oauth-authorization-server/realms/myrealm" {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(mockASMeta{
+				Issuer:                asSrv.URL + "/realms/myrealm",
+				AuthorizationEndpoint: asSrv.URL + "/realms/myrealm/protocol/openid-connect/auth",
+				TokenEndpoint:         asSrv.URL + "/realms/myrealm/protocol/openid-connect/token",
+			})
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer asSrv.Close()
+
+	var mcpSrv *httptest.Server
+	mcpSrv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/.well-known/oauth-protected-resource/mcp" {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"resource":              mcpSrv.URL + "/mcp",
+				"authorization_servers": []string{asSrv.URL + "/realms/myrealm"},
+			})
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer mcpSrv.Close()
+
+	d := NewDiscoverer(security.NewSafeClient(5 * time.Second))
+	result, err := d.Discover(context.Background(), mcpSrv.URL+"/mcp")
+	if err != nil {
+		t.Fatalf("Discover() error: %v", err)
+	}
+	wantIssuer := asSrv.URL + "/realms/myrealm"
+	if result.Issuer != wantIssuer {
+		t.Errorf("Issuer = %q, want %q", result.Issuer, wantIssuer)
+	}
+	wantAuth := asSrv.URL + "/realms/myrealm/protocol/openid-connect/auth"
+	if result.AuthorizationEndpoint != wantAuth {
+		t.Errorf("AuthorizationEndpoint = %q, want %q", result.AuthorizationEndpoint, wantAuth)
+	}
+}
+
+// TestDiscoverRFC9728PathSpecificPriority verifies that RFC 9728 probes the
+// path-specific /.well-known/oauth-protected-resource/{path} before falling
+// back to the root /.well-known/oauth-protected-resource.
+func TestDiscoverRFC9728PathSpecificPriority(t *testing.T) {
+	security.SetAllowLoopbackForTest(true)
+	defer security.SetAllowLoopbackForTest(false)
+
+	var asSrv *httptest.Server
+	asSrv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/.well-known/oauth-authorization-server/oauth2/tenant-a":
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(mockASMeta{
+				Issuer:                asSrv.URL + "/oauth2/tenant-a",
+				AuthorizationEndpoint: asSrv.URL + "/oauth2/tenant-a/authorize",
+				TokenEndpoint:         asSrv.URL + "/oauth2/tenant-a/token",
+			})
+		case "/.well-known/oauth-authorization-server":
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(mockASMeta{
+				Issuer:                asSrv.URL,
+				AuthorizationEndpoint: asSrv.URL + "/root/authorize",
+				TokenEndpoint:         asSrv.URL + "/root/token",
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer asSrv.Close()
+
+	var mcpSrv *httptest.Server
+	mcpSrv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/.well-known/oauth-protected-resource/tenant-a":
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"resource":              mcpSrv.URL + "/tenant-a",
+				"authorization_servers": []string{asSrv.URL + "/oauth2/tenant-a"},
+			})
+		case "/.well-known/oauth-protected-resource":
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"resource":              mcpSrv.URL,
+				"authorization_servers": []string{asSrv.URL},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer mcpSrv.Close()
+
+	d := NewDiscoverer(security.NewSafeClient(5 * time.Second))
+	result, err := d.Discover(context.Background(), mcpSrv.URL+"/tenant-a")
+	if err != nil {
+		t.Fatalf("Discover() error: %v", err)
+	}
+	wantAuth := asSrv.URL + "/oauth2/tenant-a/authorize"
+	if result.AuthorizationEndpoint != wantAuth {
+		t.Errorf("AuthorizationEndpoint = %q, want %q", result.AuthorizationEndpoint, wantAuth)
+	}
+}

@@ -51,15 +51,18 @@ func NewDiscoverer(client *http.Client) *Discoverer {
 
 // Discover finds the OAuth Authorization Server metadata for an MCP server URL.
 //
-// Priority (per plan spec):
+// Priority (per RFC 9728 §3.1 and RFC 8414 §3):
 //
 //	Phase 1 — RFC 9728: fetch /.well-known/oauth-protected-resource[/{path}]
-//	           to resolve the Authorization Server base URL.
-//	Phase 2 — RFC 8414 + OIDC fallback on the resolved AS base URL:
-//	  1. {AS}/.well-known/oauth-authorization-server
-//	  2. {AS}/.well-known/oauth-authorization-server/{path}
-//	  3. {AS}/.well-known/openid-configuration
-//	  4. {AS}/{path}/.well-known/openid-configuration
+//	           (path-specific first, then root) to resolve the Authorization Server URL.
+//	Phase 2 — RFC 8414 + OIDC fallback on the resolved AS origin and path:
+//	  When the AS URL has a path component:
+//	    1. {origin}/.well-known/oauth-authorization-server/{path}
+//	    2. {origin}/.well-known/openid-configuration/{path}
+//	    3. {origin}/{path}/.well-known/openid-configuration
+//	  Root fallback (or only candidates when there is no path):
+//	    4. {origin}/.well-known/oauth-authorization-server
+//	    5. {origin}/.well-known/openid-configuration
 func (d *Discoverer) Discover(ctx context.Context, mcpServerURL string) (*DiscoveryResult, error) {
 	d.mu.Lock()
 	if c, ok := d.cache[mcpServerURL]; ok && time.Since(c.fetchedAt) < discoveryCacheTTL {
@@ -92,19 +95,25 @@ func (d *Discoverer) discover(ctx context.Context, mcpServerURL string) (*Discov
 		return nil, fmt.Errorf("mcpoauth: invalid MCP server URL %q: %w", mcpServerURL, err)
 	}
 	base := parsed.Scheme + "://" + parsed.Host
-	path := strings.TrimPrefix(parsed.Path, "/")
+	path := strings.Trim(parsed.Path, "/")
 
 	// Phase 1 — RFC 9728: try to discover Authorization Server via Protected Resource Metadata.
-	// When RFC 9728 succeeds, the returned AS base URL is authoritative — no path suffix needed.
-	// When RFC 9728 fails, fall back to using the MCP server base with its path.
+	// When RFC 9728 succeeds, split the returned AS issuer URL into origin and path so
+	// RFC 8414 §3 path insertion works for issuers with a path component (e.g. /realms/x).
+	// When RFC 9728 fails, fall back to using the MCP server origin with its path.
 	asBase := base
 	asPath := path
 	if prm, err2 := d.fetchProtectedResourceMeta(ctx, base, path); err2 == nil && len(prm.AuthorizationServers) > 0 {
-		asBase = strings.TrimRight(prm.AuthorizationServers[0], "/")
-		asPath = "" // AS URL from RFC 9728 is complete — no path suffix
+		if asParsed, err3 := url.Parse(prm.AuthorizationServers[0]); err3 == nil && asParsed.Scheme != "" && asParsed.Host != "" {
+			asBase = asParsed.Scheme + "://" + asParsed.Host
+			asPath = strings.Trim(asParsed.Path, "/")
+		} else {
+			asBase = strings.TrimRight(prm.AuthorizationServers[0], "/")
+			asPath = ""
+		}
 	}
 
-	// Phase 2 — RFC 8414 + OIDC fallback on AS base.
+	// Phase 2 — RFC 8414 + OIDC fallback on AS origin and path.
 	return d.discoverASMeta(ctx, asBase, asPath, mcpServerURL)
 }
 
@@ -114,12 +123,11 @@ type protectedResourceMeta struct {
 }
 
 func (d *Discoverer) fetchProtectedResourceMeta(ctx context.Context, base, path string) (*protectedResourceMeta, error) {
-	candidates := []string{
-		base + "/.well-known/oauth-protected-resource",
-	}
+	var candidates []string
 	if path != "" {
 		candidates = append(candidates, base+"/.well-known/oauth-protected-resource/"+path)
 	}
+	candidates = append(candidates, base+"/.well-known/oauth-protected-resource")
 	for _, u := range candidates {
 		var meta protectedResourceMeta
 		if err := d.getJSON(ctx, u, &meta); err == nil && len(meta.AuthorizationServers) > 0 {
@@ -139,18 +147,18 @@ type asMeta struct {
 }
 
 func (d *Discoverer) discoverASMeta(ctx context.Context, asBase, path, mcpServerURL string) (*DiscoveryResult, error) {
-	candidates := []string{
-		asBase + "/.well-known/oauth-authorization-server",
-	}
+	var candidates []string
 	if path != "" {
 		candidates = append(candidates,
 			asBase+"/.well-known/oauth-authorization-server/"+path,
+			asBase+"/.well-known/openid-configuration/"+path,
+			asBase+"/"+path+"/.well-known/openid-configuration",
 		)
 	}
-	candidates = append(candidates, asBase+"/.well-known/openid-configuration")
-	if path != "" {
-		candidates = append(candidates, asBase+"/"+path+"/.well-known/openid-configuration")
-	}
+	candidates = append(candidates,
+		asBase+"/.well-known/oauth-authorization-server",
+		asBase+"/.well-known/openid-configuration",
+	)
 
 	for _, u := range candidates {
 		var meta asMeta
