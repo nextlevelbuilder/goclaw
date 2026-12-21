@@ -7,6 +7,12 @@ import (
 	"strings"
 )
 
+// PackageRuntimeDir returns the effective runtime directory used for
+// agent-installed packages (pip, npm-global, github binaries).
+func PackageRuntimeDir() string {
+	return packageRuntimeDir()
+}
+
 func packageRuntimeDir() string {
 	if v := strings.TrimSpace(os.Getenv("RUNTIME_DIR")); v != "" {
 		return v

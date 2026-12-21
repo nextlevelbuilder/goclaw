@@ -19,6 +19,21 @@ func resolveGatewayBaseURL() string {
 	if err != nil {
 		return "http://127.0.0.1:18790"
 	}
+	return resolveGatewayBaseURLFromConfig(cfg, gatewayServerOverride, os.Getenv)
+}
+
+// resolveGatewayBaseURLFromConfig resolves the gateway base URL using an
+// already-loaded Config (or nil) plus explicit flag/env overrides.
+func resolveGatewayBaseURLFromConfig(cfg *config.Config, serverOverride string, getenv func(string) string) string {
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	if base := firstNonEmpty(serverOverride, getenv("GOCLAW_SERVER"), getenv("GOCLAW_GATEWAY_URL")); base != "" {
+		return normalizeGatewayBaseURL(base)
+	}
+	if cfg == nil {
+		return "http://127.0.0.1:18790"
+	}
 	port := cfg.Gateway.Port
 	if port == 0 {
 		port = 18790
