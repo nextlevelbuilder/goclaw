@@ -14,6 +14,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+
+	"github.com/nextlevelbuilder/goclaw/internal/i18n"
+	"github.com/nextlevelbuilder/goclaw/internal/store"
 )
 
 const contextDevResponseLimit = 1 << 20
@@ -42,11 +45,12 @@ func newContextDevSearchProvider(key string, maxResults int) *contextDevSearchPr
 func (p *contextDevSearchProvider) Name() string { return searchProviderContextDev }
 
 func (p *contextDevSearchProvider) Search(ctx context.Context, params searchParams) ([]searchResult, error) {
+	locale := store.LocaleFromContext(ctx)
 	if p.apiKey == "" || strings.Contains(params.Query, p.apiKey) {
-		return nil, errors.New("invalid Context.dev search request")
+		return nil, errors.New(i18n.T(locale, i18n.MsgContextDevInvalidRequest))
 	}
 	if params.Freshness != "" || params.Country != "" || params.SearchLang != "" || params.UILang != "" {
-		return nil, errors.New("Context.dev web search supports query and count only")
+		return nil, errors.New(i18n.T(locale, i18n.MsgContextDevUnsupportedFilters))
 	}
 	limit := clampProviderResultCount(params.Count, p.maxResults)
 	payload, err := json.Marshal(struct {
@@ -67,19 +71,19 @@ func (p *contextDevSearchProvider) Search(ctx context.Context, params searchPara
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, errors.New("Context.dev request failed")
+		return nil, errors.New(i18n.T(locale, i18n.MsgContextDevRequestFailed))
 	}
 	defer resp.Body.Close()
 	// Raw API errors may echo tenant credentials or a private query.
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("Context.dev returned HTTP %d", resp.StatusCode)
+		return nil, errors.New(i18n.T(locale, i18n.MsgContextDevHTTPStatus, resp.StatusCode))
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, contextDevResponseLimit+1))
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
 	if err != nil || len(body) > contextDevResponseLimit {
-		return nil, errors.New("unreadable or oversized Context.dev response")
+		return nil, errors.New(i18n.T(locale, i18n.MsgContextDevUnreadableResponse))
 	}
 	var data struct {
 		Success *bool           `json:"success"`
@@ -91,7 +95,7 @@ func (p *contextDevSearchProvider) Search(ctx context.Context, params searchPara
 			Snippet     string `json:"snippet"`
 		} `json:"results"`
 	}
-	invalid := errors.New("invalid Context.dev response")
+	invalid := errors.New(i18n.T(locale, i18n.MsgContextDevInvalidResponse))
 	if !utf8.Valid(body) || json.Unmarshal(body, &data) != nil || data.Results == nil ||
 		(data.Success != nil && !*data.Success) || (data.Error != nil && string(data.Error) != "null") {
 		return nil, invalid

@@ -2,6 +2,16 @@ package i18n
 
 func init() {
 	register(LocaleKO, map[string]string{
+		// Web search
+		MsgContextDevInvalidRequest:     "Context.dev 검색 요청이 올바르지 않습니다",
+		MsgContextDevUnsupportedFilters: "Context.dev 웹 검색은 검색어와 결과 수만 지원합니다",
+		MsgContextDevRequestFailed:      "Context.dev 요청에 실패했습니다",
+		MsgContextDevHTTPStatus:         "Context.dev에서 HTTP 상태 코드 %d을(를) 반환했습니다",
+		MsgContextDevUnreadableResponse: "Context.dev 응답을 읽을 수 없거나 응답이 너무 큽니다",
+		MsgContextDevInvalidResponse:    "Context.dev 응답이 올바르지 않습니다",
+		MsgWebSearchFailed:              "모든 검색 서비스에서 오류가 발생했습니다: %v",
+		MsgWebSearchNotConfigured:       "이 테넌트에 %q 서비스가 설정되지 않았습니다. 사용 가능한 서비스: %v",
+
 		// Common validation
 		MsgRequired:         "%s은(는) 필수입니다",
 		MsgInvalidID:        "잘못된 %s ID",

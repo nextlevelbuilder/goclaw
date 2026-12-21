@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/nextlevelbuilder/goclaw/internal/i18n"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 )
 
@@ -135,4 +136,37 @@ func TestContextDevLive(t *testing.T) {
 		t.Fatal("expected public Context.dev results")
 	}
 	t.Log("Received web_search results via Context.dev")
+}
+
+func TestContextDevLocalizedFailures(t *testing.T) {
+	secrets := newFakeSecretsStore()
+	tool := NewWebSearchTool(secrets, nil)
+	ctx := store.WithTenantID(t.Context(), uuid.New())
+	secrets.Set(ctx, "tools.web.contextdev.api_key", "fixture-token")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "fixture-token", http.StatusTooManyRequests)
+	}))
+	defer server.Close()
+	tool.resolveChain(ctx)[0].(*contextDevSearchProvider).endpoint = server.URL
+	// Reuse the same tenant and provider to catch a locale cached on the provider.
+	for _, locale := range []string{"en", "vi", "zh", "ko", "ru", "unknown"} {
+		t.Run(locale, func(t *testing.T) {
+			local := store.WithLocale(ctx, locale)
+			args := map[string]any{"query": "Go channels", "provider": "contextdev"}
+			check := func(detail string) {
+				t.Helper()
+				got := tool.Execute(local, args)
+				want := i18n.T(locale, i18n.MsgWebSearchFailed, detail)
+				if !got.IsError || got.ForLLM != want {
+					t.Fatalf("got %q, want %q", got.ForLLM, want)
+				}
+			}
+			check(i18n.T(locale, i18n.MsgContextDevHTTPStatus, 429))
+			for _, filter := range []string{"country", "search_lang", "ui_lang", "freshness"} {
+				args[filter] = "unsupported"
+				check(i18n.T(locale, i18n.MsgContextDevUnsupportedFilters))
+				delete(args, filter)
+			}
+		})
+	}
 }

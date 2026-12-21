@@ -2,6 +2,16 @@ package i18n
 
 func init() {
 	register(LocaleVI, map[string]string{
+		// Web search
+		MsgContextDevInvalidRequest:     "Yêu cầu tìm kiếm Context.dev không hợp lệ",
+		MsgContextDevUnsupportedFilters: "Tìm kiếm trên web bằng Context.dev chỉ hỗ trợ truy vấn và số lượng kết quả",
+		MsgContextDevRequestFailed:      "Yêu cầu tới Context.dev thất bại",
+		MsgContextDevHTTPStatus:         "Context.dev trả về mã HTTP %d",
+		MsgContextDevUnreadableResponse: "Phản hồi từ Context.dev không đọc được hoặc quá lớn",
+		MsgContextDevInvalidResponse:    "Phản hồi từ Context.dev không hợp lệ",
+		MsgWebSearchFailed:              "Tất cả nhà cung cấp dịch vụ tìm kiếm đều gặp lỗi: %v",
+		MsgWebSearchNotConfigured:       "Nhà cung cấp %q chưa được cấu hình cho đối tượng thuê này. Các nhà cung cấp khả dụng: %v",
+
 		// Common validation
 		MsgRequired:         "%s là bắt buộc",
 		MsgInvalidID:        "ID %s không hợp lệ",

@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/nextlevelbuilder/goclaw/internal/bus"
+	"github.com/nextlevelbuilder/goclaw/internal/i18n"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 	"github.com/nextlevelbuilder/goclaw/pkg/protocol"
 )
@@ -225,7 +226,7 @@ func (t *WebSearchTool) Execute(ctx context.Context, args map[string]any) *Resul
 			for _, p := range chain {
 				available = append(available, p.Name())
 			}
-			return ErrorResult(fmt.Sprintf("provider %q not configured for this tenant; available: %v", requestedProvider, available))
+			return ErrorResult(i18n.T(store.LocaleFromContext(ctx), i18n.MsgWebSearchNotConfigured, requestedProvider, available))
 		}
 		chain = filtered
 	}
@@ -265,7 +266,7 @@ func (t *WebSearchTool) Execute(ctx context.Context, args map[string]any) *Resul
 	}
 
 	if lastErr != nil {
-		return ErrorResult(fmt.Sprintf("all search providers failed: %v", lastErr))
+		return ErrorResult(i18n.T(store.LocaleFromContext(ctx), i18n.MsgWebSearchFailed, lastErr))
 	}
 	return ErrorResult("no search providers configured")
 }
