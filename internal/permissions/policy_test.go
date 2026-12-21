@@ -482,3 +482,14 @@ func TestMethodScopes_ApprovalMethod(t *testing.T) {
 		t.Fatalf("approvals method should require [approvals, admin], got %v", scopes)
 	}
 }
+
+// A tenant owner must not receive the deployment-wide owner role (issue #1827).
+func TestRoleFromTenantRole_OwnerIsNotDeploymentOwner(t *testing.T) {
+	got := RoleFromTenantRole("owner")
+	if got == RoleOwner {
+		t.Fatalf("RoleFromTenantRole(owner) = %q, must not be deployment-wide RoleOwner", got)
+	}
+	if got != RoleAdmin {
+		t.Errorf("RoleFromTenantRole(owner) = %q, want %q", got, RoleAdmin)
+	}
+}
