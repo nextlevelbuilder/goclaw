@@ -87,6 +87,11 @@ func (h *APIKeysHandler) handleCreate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if input.ExpiresIn != nil && *input.ExpiresIn < 0 {
+		writeError(w, http.StatusBadRequest, protocol.ErrInvalidRequest, i18n.T(locale, i18n.MsgInvalidRequest, "expires_in must be non-negative"))
+		return
+	}
+
 	raw, hash, prefix, err := crypto.GenerateAPIKey()
 	if err != nil {
 		slog.Error("api_keys.generate failed", "error", err)
