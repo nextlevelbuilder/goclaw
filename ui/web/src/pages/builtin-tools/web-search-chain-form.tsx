@@ -25,7 +25,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 
-type ProviderKey = "exa" | "tavily" | "brave" | "parallel" | "serply" | "duckduckgo";
+type ProviderKey = "exa" | "tavily" | "brave" | "parallel" | "serply" | "contextdev" | "duckduckgo";
 
 interface ProviderEntry {
   id: string;
@@ -44,20 +44,21 @@ interface Props {
   onCancel: () => void;
 }
 
-const SORTABLE_PROVIDERS: ProviderKey[] = ["exa", "tavily", "brave", "parallel", "serply"];
+const SORTABLE_PROVIDERS: ProviderKey[] = ["exa", "tavily", "brave", "parallel", "serply", "contextdev"];
 const LOCKED_PROVIDER: ProviderKey = "duckduckgo";
-const DEFAULT_ORDER: ProviderKey[] = ["exa", "tavily", "brave", "parallel", "serply"];
+const DEFAULT_ORDER: ProviderKey[] = ["exa", "tavily", "brave", "parallel", "serply", "contextdev"];
 
 const RAIL_COLOR: Record<ProviderKey, string> = {
   exa: "bg-blue-600",
   tavily: "bg-cyan-500",
   brave: "bg-orange-500",
   parallel: "bg-violet-500",
+  contextdev: "bg-indigo-500",
   serply: "bg-emerald-500",
   duckduckgo: "bg-slate-500",
 };
 
-function parseInitialEntries(settings: Record<string, unknown>): ProviderEntry[] {
+export function parseInitialEntries(settings: Record<string, unknown>): ProviderEntry[] {
   const savedOrder = Array.isArray(settings.provider_order)
     ? (settings.provider_order as string[]).filter((p): p is ProviderKey =>
         SORTABLE_PROVIDERS.includes(p as ProviderKey),

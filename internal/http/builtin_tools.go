@@ -37,10 +37,11 @@ func NewBuiltinToolsHandler(s store.BuiltinToolStore, tenantCfgs store.BuiltinTo
 // extracted, saved to config_secrets, and stripped from the persisted settings.
 var toolSecretKeys = map[string]map[string]string{
 	"web_search": {
-		"exa.api_key":    "tools.web.exa.api_key",
-		"tavily.api_key": "tools.web.tavily.api_key",
-		"brave.api_key":  "tools.web.brave.api_key",
-		"serply.api_key": "tools.web.serply.api_key",
+		"exa.api_key":        "tools.web.exa.api_key",
+		"tavily.api_key":     "tools.web.tavily.api_key",
+		"brave.api_key":      "tools.web.brave.api_key",
+		"contextdev.api_key": "tools.web.contextdev.api_key",
+		"serply.api_key":     "tools.web.serply.api_key",
 	},
 }
 
@@ -83,9 +84,6 @@ func (h *BuiltinToolsHandler) emitCacheInvalidate(key string, tenantID uuid.UUID
 // saves them to config_secrets, and returns the cleaned settings with
 // secrets stripped. Secret fields are identified by toolSecretKeys.
 func (h *BuiltinToolsHandler) extractAndSaveSecrets(ctx context.Context, toolName string, raw json.RawMessage) json.RawMessage {
-	if h.secretsStore == nil {
-		return raw
-	}
 	mapping, ok := toolSecretKeys[toolName]
 	if !ok || len(raw) == 0 {
 		return raw
@@ -119,11 +117,6 @@ func (h *BuiltinToolsHandler) extractAndSaveSecrets(ctx context.Context, toolNam
 			continue
 		}
 
-		var keyValue string
-		if err := json.Unmarshal(keyRaw, &keyValue); err != nil {
-			continue
-		}
-
 		// Strip field regardless; save only non-empty, non-masked values
 		delete(sectionMap, field)
 		if rebuilt, err := json.Marshal(sectionMap); err == nil {
@@ -131,7 +124,8 @@ func (h *BuiltinToolsHandler) extractAndSaveSecrets(ctx context.Context, toolNam
 		}
 		modified = true
 
-		if keyValue == "" || keyValue == "***" {
+		var keyValue string
+		if h.secretsStore == nil || json.Unmarshal(keyRaw, &keyValue) != nil || keyValue == "" || keyValue == "***" {
 			continue
 		}
 

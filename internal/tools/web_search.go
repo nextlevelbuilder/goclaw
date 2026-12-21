@@ -17,14 +17,15 @@ import (
 
 // Matching TS src/agents/tools/web-search.ts constants.
 const (
-	defaultSearchCount   = 5
-	maxSearchCount       = 10
-	searchTimeoutSeconds = 30
-	braveSearchEndpoint  = "https://api.search.brave.com/res/v1/web/search"
-	exaSearchEndpoint    = "https://api.exa.ai/search"
-	tavilySearchEndpoint = "https://api.tavily.com/search"
-	serplySearchEndpoint = "https://api.serply.io/v1/search"
-	webSearchUserAgent   = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_7_2) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+	defaultSearchCount       = 5
+	maxSearchCount           = 10
+	searchTimeoutSeconds     = 30
+	braveSearchEndpoint      = "https://api.search.brave.com/res/v1/web/search"
+	exaSearchEndpoint        = "https://api.exa.ai/search"
+	tavilySearchEndpoint     = "https://api.tavily.com/search"
+	contextDevSearchEndpoint = "https://api.context.dev/v1/search"
+	serplySearchEndpoint     = "https://api.serply.io/v1/search"
+	webSearchUserAgent       = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_7_2) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 )
 
 const (
@@ -32,6 +33,7 @@ const (
 	searchProviderTavily     = "tavily"
 	searchProviderBrave      = "brave"
 	searchProviderParallel   = "parallel"
+	searchProviderContextDev = "contextdev"
 	searchProviderSerply     = "serply"
 	searchProviderDuckDuckGo = "duckduckgo"
 )
@@ -41,6 +43,7 @@ var defaultSearchProviderOrder = []string{
 	searchProviderTavily,
 	searchProviderBrave,
 	searchProviderSerply,
+	searchProviderContextDev,
 	searchProviderDuckDuckGo,
 }
 
@@ -169,7 +172,7 @@ func (t *WebSearchTool) Parameters() map[string]any {
 			},
 			"provider": map[string]any{
 				"type":        "string",
-				"description": "Optional: force a specific provider (e.g., 'tavily', 'exa', 'brave', 'parallel', 'serply', 'duckduckgo'). When omitted, the tenant's configured provider chain is used (first-success-wins). Use this to force cross-engine corroboration — call once with each provider and compare results.",
+				"description": "Optional: force a specific provider (e.g., 'tavily', 'exa', 'brave', 'parallel', 'serply', 'contextdev', 'duckduckgo'). When omitted, the tenant's configured provider chain is used (first-success-wins). Use this to force cross-engine corroboration — call once with each provider and compare results.",
 			},
 		},
 		"required": []string{"query"},
@@ -202,14 +205,6 @@ func (t *WebSearchTool) Execute(ctx context.Context, args map[string]any) *Resul
 		Freshness:  freshness,
 	}
 
-	// Check cache (scoped per channel + provider to prevent cross-engine cache mixing)
-	channel := ToolChannelFromCtx(ctx)
-	cacheKey := fmt.Sprintf("%s:%s:%s", channel, requestedProvider, buildSearchCacheKey(params))
-	if cached, ok := t.cache.get(cacheKey); ok {
-		slog.Debug("web_search cache hit", "query", query, "provider", requestedProvider)
-		return NewResult(cached)
-	}
-
 	// Resolve per-request provider chain from tenant config_secrets + settings overlay.
 	chain := t.resolveChain(ctx)
 
@@ -233,6 +228,23 @@ func (t *WebSearchTool) Execute(ctx context.Context, args map[string]any) *Resul
 			return ErrorResult(fmt.Sprintf("provider %q not configured for this tenant; available: %v", requestedProvider, available))
 		}
 		chain = filtered
+	}
+
+	// Resolve first so a disabled provider cannot be reached through a cache hit.
+	names := make([]string, len(chain))
+	for i, p := range chain {
+		names[i] = p.Name()
+		// A rebuilt Context.dev provider can have a different key or result limit.
+		// Scope cached responses to that instance without retaining credentials.
+		if provider, ok := p.(*contextDevSearchProvider); ok {
+			names[i] += ":" + provider.cacheScope
+		}
+	}
+	channel := ToolChannelFromCtx(ctx)
+	cacheKey := fmt.Sprintf("%s:%q:%q:%q:%s", store.TenantIDFromContext(ctx), channel, requestedProvider, names, buildSearchCacheKey(params))
+	if cached, ok := t.cache.get(cacheKey); ok {
+		slog.Debug("web_search cache hit", "provider", requestedProvider)
+		return NewResult(cached)
 	}
 
 	// Try providers in order (first success wins, unless narrowed above)
