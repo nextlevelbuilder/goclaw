@@ -141,7 +141,7 @@ func ClassifyIntentWithUsageCaps(ctx context.Context, usageCaps *usagecaps.Servi
 		return IntentNewTask
 	}
 
-	result := strings.TrimSpace(strings.ToLower(resp.Content))
+	result := strings.TrimSpace(strings.ToLower(stripThinkingTags(resp.Content)))
 	switch {
 	case strings.Contains(result, "status_query"):
 		return IntentStatusQuery

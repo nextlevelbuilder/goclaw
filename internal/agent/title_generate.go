@@ -52,7 +52,7 @@ func GenerateTitleWithUsageCaps(ctx context.Context, usageCaps *usagecaps.Servic
 		return ""
 	}
 
-	title := strings.TrimSpace(resp.Content)
+	title := strings.TrimSpace(stripThinkingTags(resp.Content))
 	// Strip surrounding quotes if present.
 	title = strings.Trim(title, "\"'`")
 	title = strings.TrimSpace(title)
