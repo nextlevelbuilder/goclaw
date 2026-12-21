@@ -368,3 +368,31 @@ func TestOllamaChatStream_EOFBeforeDone(t *testing.T) {
 		})
 	}
 }
+
+// TestOllamaChat_EOFBeforeDone verifies that the non-streaming Chat path
+// likewise reports a body that closes cleanly without a done=true chunk as
+// an error, instead of masking it as a completed empty reply.
+func TestOllamaChat_EOFBeforeDone(t *testing.T) {
+	cases := map[string]string{
+		"empty body": "",
+		"content":    `{"model":"m","message":{"role":"assistant","content":"partial"},"done":false}` + "\n",
+		"tool call":  `{"model":"m","message":{"role":"assistant","content":"","tool_calls":[{"function":{"name":"get_weather","arguments":{"city":"Paris"}}}]},"done":false}` + "\n",
+	}
+	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/x-ndjson")
+				_, _ = io.WriteString(w, body)
+			}))
+			defer srv.Close()
+
+			numCtx := 4096
+			p := NewOllamaProvider("ollama", srv.URL, "m", &numCtx, nil)
+			resp, err := p.Chat(context.Background(),
+				ChatRequest{Messages: []Message{{Role: "user", Content: "hi"}}})
+
+			require.ErrorContains(t, err, "ollama: chat: stream ended before done")
+			assert.Nil(t, resp)
+		})
+	}
+}
