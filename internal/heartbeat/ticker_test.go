@@ -1,8 +1,16 @@
 package heartbeat
 
 import (
+	"context"
+	"errors"
+	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/google/uuid"
+
+	"github.com/nextlevelbuilder/goclaw/internal/agent"
+	"github.com/nextlevelbuilder/goclaw/internal/scheduler"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 )
 
@@ -304,4 +312,172 @@ func formatInt(i int) string {
 		return "0" + string(rune('0'+i))
 	}
 	return string(rune('0'+i/10)) + string(rune('0'+i%10))
+}
+
+type stubAgentStore struct {
+	store.AgentStore
+	agent *store.AgentData
+	files []store.AgentContextFileData
+}
+
+func (s *stubAgentStore) GetByIDUnscoped(_ context.Context, _ uuid.UUID) (*store.AgentData, error) {
+	return s.agent, nil
+}
+
+func (s *stubAgentStore) GetAgentContextFiles(_ context.Context, _ uuid.UUID) ([]store.AgentContextFileData, error) {
+	return s.files, nil
+}
+
+type stubHeartbeatStore struct {
+	store.HeartbeatStore
+	due         []store.AgentHeartbeat
+	insertLogs  atomic.Int32
+	updateState atomic.Int32
+	lastStatus  atomic.Value
+}
+
+func (s *stubHeartbeatStore) ListDue(_ context.Context, _ time.Time) ([]store.AgentHeartbeat, error) {
+	return s.due, nil
+}
+
+func (s *stubHeartbeatStore) InsertLog(_ context.Context, log *store.HeartbeatRunLog) error {
+	s.insertLogs.Add(1)
+	if log != nil {
+		s.lastStatus.Store(log.Status)
+	}
+	return nil
+}
+
+func (s *stubHeartbeatStore) UpdateState(_ context.Context, _ uuid.UUID, _ store.HeartbeatState) error {
+	s.updateState.Add(1)
+	return nil
+}
+
+func TestTickerStopCancelsInFlightRetry(t *testing.T) {
+	agentID := uuid.New()
+	var attempts atomic.Int32
+	firstAttemptDone := make(chan struct{})
+
+	hb := store.AgentHeartbeat{
+		ID:          uuid.New(),
+		AgentID:     agentID,
+		IntervalSec: 300,
+		MaxRetries:  3,
+	}
+
+	hbStore := &stubHeartbeatStore{due: []store.AgentHeartbeat{hb}}
+	tk := NewTicker(TickerConfig{
+		Store: hbStore,
+		Agents: &stubAgentStore{
+			agent: &store.AgentData{BaseModel: store.BaseModel{ID: agentID}, AgentKey: "test-agent"},
+			files: []store.AgentContextFileData{{FileName: "HEARTBEAT.md", Content: "check status"}},
+		},
+		RunAgent: func(_ context.Context, _ agent.RunRequest) <-chan scheduler.RunOutcome {
+			ch := make(chan scheduler.RunOutcome, 1)
+			ch <- scheduler.RunOutcome{Err: errors.New("transient failure")}
+			if attempts.Add(1) == 1 {
+				close(firstAttemptDone)
+			}
+			return ch
+		},
+	})
+
+	tk.wg.Add(1)
+	go func() {
+		defer tk.wg.Done()
+		tk.runDueHeartbeats()
+	}()
+
+	<-firstAttemptDone
+
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		tk.Stop()
+	}()
+
+	select {
+	case <-stopped:
+	case <-time.After(300 * time.Millisecond):
+		t.Fatal("Ticker.Stop blocked waiting for in-flight retry sleep")
+	}
+
+	if got := attempts.Load(); got != 1 {
+		t.Fatalf("expected 1 attempt after Stop during backoff, got %d", got)
+	}
+	if got := hbStore.insertLogs.Load(); got != 1 {
+		t.Fatalf("expected finishRun to insert 1 log, got %d", got)
+	}
+	if got := hbStore.updateState.Load(); got != 1 {
+		t.Fatalf("expected finishRun to update state once, got %d", got)
+	}
+	if got, _ := hbStore.lastStatus.Load().(string); got != "error" {
+		t.Fatalf("expected finishRun status %q, got %q", "error", got)
+	}
+}
+
+func TestTickerStopDoesNotCancelInFlightRun(t *testing.T) {
+	agentID := uuid.New()
+	runStarted := make(chan context.Context, 1)
+	outCh := make(chan scheduler.RunOutcome, 1)
+
+	hb := store.AgentHeartbeat{
+		ID:          uuid.New(),
+		AgentID:     agentID,
+		IntervalSec: 300,
+		MaxRetries:  2,
+	}
+
+	hbStore := &stubHeartbeatStore{due: []store.AgentHeartbeat{hb}}
+	tk := NewTicker(TickerConfig{
+		Store: hbStore,
+		Agents: &stubAgentStore{
+			agent: &store.AgentData{BaseModel: store.BaseModel{ID: agentID}, AgentKey: "test-agent"},
+			files: []store.AgentContextFileData{{FileName: "HEARTBEAT.md", Content: "check status"}},
+		},
+		RunAgent: func(ctx context.Context, _ agent.RunRequest) <-chan scheduler.RunOutcome {
+			runStarted <- ctx
+			return outCh
+		},
+	})
+
+	tk.wg.Add(1)
+	go func() {
+		defer tk.wg.Done()
+		tk.runDueHeartbeats()
+	}()
+
+	runCtx := <-runStarted
+
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		tk.Stop()
+	}()
+
+	// Wait until Stop() has closed stopCh.
+	select {
+	case <-tk.stopCh:
+	case <-time.After(300 * time.Millisecond):
+		t.Fatal("Ticker.Stop did not close stopCh")
+	}
+
+	if err := runCtx.Err(); err != nil {
+		t.Fatalf("expected in-flight run context to remain active on Stop, got %v", err)
+	}
+
+	// Let the in-flight run complete cleanly.
+	outCh <- scheduler.RunOutcome{
+		Result: &agent.RunResult{Content: "HEARTBEAT_OK"},
+	}
+
+	select {
+	case <-stopped:
+	case <-time.After(300 * time.Millisecond):
+		t.Fatal("Ticker.Stop did not return after in-flight run completed")
+	}
+
+	if got := hbStore.insertLogs.Load(); got != 1 {
+		t.Fatalf("expected finishRun to insert 1 log, got %d", got)
+	}
 }
