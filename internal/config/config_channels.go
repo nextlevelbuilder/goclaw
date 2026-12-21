@@ -279,6 +279,7 @@ type ProvidersConfig struct {
 	OpenAI         ProviderConfig  `json:"openai"`
 	AtlasCloud     ProviderConfig  `json:"atlascloud"` // Atlas Cloud (OpenAI-compatible endpoint)
 	APIRoute       ProviderConfig  `json:"api_route"`  // API Route (OpenAI-compatible endpoint)
+	Fluence        ProviderConfig  `json:"fluence"`    // Fluence (OpenAI-compatible endpoint)
 	Requesty       ProviderConfig  `json:"requesty"`   // Requesty (OpenAI-compatible router)
 	OpenRouter     ProviderConfig  `json:"openrouter"`
 	Groq           ProviderConfig  `json:"groq"`
@@ -360,6 +361,8 @@ func (p *ProvidersConfig) APIBaseForType(providerType string) string {
 		return p.AtlasCloud.APIBase
 	case "api_route":
 		return p.APIRoute.APIBase
+	case "fluence":
+		return p.Fluence.APIBase
 	case "requesty":
 		return p.Requesty.APIBase
 	case "openrouter":
@@ -411,6 +414,7 @@ func (c *Config) HasAnyProvider() bool {
 		p.OpenAI.APIKey != "" ||
 		p.AtlasCloud.APIKey != "" ||
 		p.APIRoute.APIKey != "" ||
+		p.Fluence.APIKey != "" ||
 		p.Requesty.APIKey != "" ||
 		p.OpenRouter.APIKey != "" ||
 		p.Groq.APIKey != "" ||
