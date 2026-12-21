@@ -146,6 +146,14 @@ func TestClassifyIntent_LLM_Steer(t *testing.T) {
 	}
 }
 
+func TestClassifyIntent_LLM_IgnoresThinkBlock(t *testing.T) {
+	p := &stubProvider{response: "<think>The user does not want to cancel.</think>\nsteer"}
+	intent := ClassifyIntent(context.Background(), p, "gpt-4o", "also check the error handling")
+	if intent != IntentSteer {
+		t.Errorf("got %q, want steer", intent)
+	}
+}
+
 func TestClassifyIntent_LLM_NewTask(t *testing.T) {
 	p := &stubProvider{response: "new_task"}
 	intent := ClassifyIntent(context.Background(), p, "gpt-4o", "what is the capital of France?")
