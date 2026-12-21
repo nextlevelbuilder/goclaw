@@ -154,6 +154,8 @@ func openAIModelsAPIBase(providerType, apiBase string) string {
 		return store.AtlasCloudDefaultAPIBase
 	case store.ProviderAPIRoute:
 		return store.APIRouteDefaultAPIBase
+	case store.ProviderFluence:
+		return store.FluenceDefaultAPIBase
 	case store.ProviderRequesty:
 		return store.RequestyDefaultAPIBase
 	case store.ProviderKimiCoding:
