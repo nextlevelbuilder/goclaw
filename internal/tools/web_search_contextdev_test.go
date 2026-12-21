@@ -9,7 +9,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -19,6 +21,10 @@ import (
 
 func TestContextDevWebSearch(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/other" {
+			fmt.Fprint(w, `{"results":[{"url":"https://go.dev","snippet":"Other tenant"}]}`)
+			return
+		}
 		if r.Header.Get("Authorization") == "Bearer rotated-token" {
 			fmt.Fprint(w, `{"results":[{"url":"https://go.dev","snippet":"Rotated result"}]}`)
 			return
@@ -55,8 +61,10 @@ func TestContextDevWebSearch(t *testing.T) {
 		t.Fatal("another tenant read cached results")
 	}
 	// Even identical provider chains must use independent result caches.
-	tool.chainCache.Set(store.TenantIDFromContext(other), []SearchProvider{&fakeSearchProvider{name: "contextdev"}})
-	if got := tool.Execute(other, args); got.IsError || strings.Contains(got.ForLLM, "Channel types") {
+	secrets.Set(other, key, "fixture-token")
+	tool.chainCache.Invalidate(store.TenantIDFromContext(other))
+	tool.resolveChain(other)[0].(*contextDevSearchProvider).endpoint = server.URL + "/other"
+	if got := tool.Execute(other, args); got.IsError || !strings.Contains(got.ForLLM, "Other tenant") {
 		t.Fatal("matched a different tenant's search results")
 	}
 	secrets.Set(ctx, key, "rotated-token")
@@ -168,5 +176,71 @@ func TestContextDevLocalizedFailures(t *testing.T) {
 				delete(args, filter)
 			}
 		})
+	}
+}
+
+func TestContextDevCacheAcrossChainRefresh(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		fmt.Fprint(w, `{"results":[{"url":"https://go.dev"},{"url":"https://example.org"}]}`)
+	}))
+	defer server.Close()
+	secrets := newFakeSecretsStore()
+	tool := NewWebSearchTool(secrets, nil)
+	now := time.Now()
+	tool.chainCache.now = func() time.Time { return now }
+	ctx := store.WithTenantID(t.Context(), uuid.New())
+	secrets.Set(ctx, "tools.web.contextdev.api_key", "fixture-token")
+	args := map[string]any{"query": "Go channels", "provider": "contextdev", "count": float64(2)}
+	var previous *contextDevSearchProvider
+	for _, limit := range []int{2, 2, 1, 1} {
+		now = now.Add(tenantChainTTL + time.Second)
+		settings := fmt.Sprintf(`{"contextdev":{"max_results":%d}}`, limit)
+		local := WithBuiltinToolSettings(ctx, BuiltinToolSettings{"web_search": json.RawMessage(settings)})
+		provider := tool.resolveChain(local)[0].(*contextDevSearchProvider)
+		if provider == previous {
+			t.Fatal("expected chain refresh")
+		}
+		previous = provider
+		provider.endpoint = server.URL
+		got := tool.Execute(local, args)
+		if got.IsError || !strings.Contains(got.ForLLM, "go.dev") || strings.Contains(got.ForLLM, "example.org") != (limit == 2) {
+			t.Fatalf("unexpected result for limit %d: %s", limit, got.ForLLM)
+		}
+	}
+	for key := range tool.cache.entries {
+		if strings.Contains(key, "fixture-token") {
+			t.Fatal("credential retained in result cache key")
+		}
+	}
+	if n := calls.Load(); n != 2 {
+		t.Fatalf("got %d requests, want one per effective limit", n)
+	}
+}
+
+type countingExaProvider struct {
+	calls int
+}
+
+func (p *countingExaProvider) Name() string { return searchProviderExa }
+func (p *countingExaProvider) Search(context.Context, searchParams) ([]searchResult, error) {
+	p.calls++
+	return []searchResult{{URL: "https://go.dev"}}, nil
+}
+
+func TestContextDevRefreshKeepsEarlierProviderCached(t *testing.T) {
+	tool := NewWebSearchTool(newFakeSecretsStore(), nil)
+	tid := uuid.New()
+	ctx := store.WithTenantID(t.Context(), tid)
+	first := &countingExaProvider{}
+	for _, key := range []string{"fixture-token", " fixture-token "} {
+		tool.chainCache.Set(tid, []SearchProvider{first, newContextDevSearchProvider(key, 5)})
+		if got := tool.Execute(ctx, map[string]any{"query": "Go channels"}); got.IsError || !strings.Contains(got.ForLLM, "go.dev") {
+			t.Fatal(got.ForLLM)
+		}
+	}
+	if first.calls != 1 {
+		t.Fatalf("got %d calls to earlier provider, want 1", first.calls)
 	}
 }

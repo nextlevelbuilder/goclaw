@@ -3,6 +3,9 @@ package tools
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,13 +16,15 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/google/uuid"
-
 	"github.com/nextlevelbuilder/goclaw/internal/i18n"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 )
 
 const contextDevResponseLimit = 1 << 20
+
+// The result cache lives only in this process. Keep its credential fingerprints
+// stable across chain refreshes without storing API keys in cache entries.
+var contextDevCacheKey = []byte(rand.Text())
 
 type contextDevSearchProvider struct {
 	apiKey     string
@@ -30,10 +35,14 @@ type contextDevSearchProvider struct {
 }
 
 func newContextDevSearchProvider(key string, maxResults int) *contextDevSearchProvider {
+	key = strings.TrimSpace(key)
+	maxResults = normalizeProviderMaxResults(maxResults)
+	mac := hmac.New(sha256.New, contextDevCacheKey)
+	mac.Write([]byte(key))
 	return &contextDevSearchProvider{
-		apiKey:     strings.TrimSpace(key),
-		cacheScope: uuid.NewString(),
-		maxResults: normalizeProviderMaxResults(maxResults),
+		apiKey:     key,
+		cacheScope: fmt.Sprintf("%x:%d", mac.Sum(nil), maxResults),
+		maxResults: maxResults,
 		endpoint:   contextDevSearchEndpoint,
 		client: &http.Client{
 			Timeout:       searchTimeoutSeconds * time.Second,

@@ -235,8 +235,7 @@ func (t *WebSearchTool) Execute(ctx context.Context, args map[string]any) *Resul
 	names := make([]string, len(chain))
 	for i, p := range chain {
 		names[i] = p.Name()
-		// A rebuilt Context.dev provider can have a different key or result limit.
-		// Scope cached responses to that instance without retaining credentials.
+		// Refreshing an unchanged chain must preserve cached results.
 		if provider, ok := p.(*contextDevSearchProvider); ok {
 			names[i] += ":" + provider.cacheScope
 		}
