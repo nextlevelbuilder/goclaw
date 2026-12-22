@@ -74,6 +74,8 @@ type ChannelHealth struct {
 	FirstFailedAt       time.Time           `json:"first_failed_at"`
 	LastFailedAt        time.Time           `json:"last_failed_at"`
 	LastHealthyAt       time.Time           `json:"last_healthy_at"`
+	ReconnectAttempt    int                 `json:"reconnect_attempt,omitempty"`
+	NextRetryAt         *time.Time          `json:"next_retry_at,omitempty"`
 	Remediation         *ChannelRemediation `json:"remediation,omitempty"`
 }
 
@@ -286,7 +288,7 @@ func mergeChannelHealth(previous, snapshot ChannelHealth) ChannelHealth {
 			snapshot.ConsecutiveFailures = previous.ConsecutiveFailures + 1
 		}
 		if snapshot.FirstFailedAt.IsZero() {
-			if previous.FirstFailedAt.IsZero() || !isFailureState(previous.State) {
+			if previous.FirstFailedAt.IsZero() || (!isFailureState(previous.State) && previous.State != ChannelHealthStateStarting) {
 				snapshot.FirstFailedAt = snapshot.CheckedAt
 			} else {
 				snapshot.FirstFailedAt = previous.FirstFailedAt
@@ -298,6 +300,33 @@ func mergeChannelHealth(previous, snapshot ChannelHealth) ChannelHealth {
 		if snapshot.LastHealthyAt.IsZero() {
 			snapshot.LastHealthyAt = previous.LastHealthyAt
 		}
+		if snapshot.ReconnectAttempt == 0 {
+			snapshot.ReconnectAttempt = previous.ReconnectAttempt
+		}
+	} else if snapshot.State == ChannelHealthStateStarting {
+		// Starting during a retry/reconnect attempt is not recovery yet: preserve
+		// active outage streak and first_failed_at until the channel reaches Healthy
+		// (or is explicitly Stopped/Registered).
+		if snapshot.FailureCount == 0 {
+			snapshot.FailureCount = previous.FailureCount
+		}
+		if snapshot.ConsecutiveFailures == 0 {
+			snapshot.ConsecutiveFailures = previous.ConsecutiveFailures
+		}
+		if snapshot.FirstFailedAt.IsZero() {
+			snapshot.FirstFailedAt = previous.FirstFailedAt
+		}
+		if snapshot.LastFailedAt.IsZero() {
+			snapshot.LastFailedAt = previous.LastFailedAt
+		}
+		if snapshot.LastHealthyAt.IsZero() {
+			snapshot.LastHealthyAt = previous.LastHealthyAt
+		}
+		if snapshot.ReconnectAttempt == 0 {
+			snapshot.ReconnectAttempt = previous.ReconnectAttempt
+		}
+		snapshot.FailureKind = ""
+		snapshot.NextRetryAt = nil
 	} else {
 		if snapshot.FailureCount == 0 {
 			snapshot.FailureCount = previous.FailureCount
@@ -305,6 +334,8 @@ func mergeChannelHealth(previous, snapshot ChannelHealth) ChannelHealth {
 		snapshot.ConsecutiveFailures = 0
 		snapshot.FirstFailedAt = time.Time{}
 		snapshot.FailureKind = ""
+		snapshot.ReconnectAttempt = 0
+		snapshot.NextRetryAt = nil
 		if snapshot.LastFailedAt.IsZero() {
 			snapshot.LastFailedAt = previous.LastFailedAt
 		}

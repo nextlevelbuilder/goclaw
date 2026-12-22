@@ -630,3 +630,77 @@ func TestLoad_CronJobTimeout_EnvOverridesFile(t *testing.T) {
 		t.Fatalf("env should override file: got %v, want 30m", got)
 	}
 }
+
+// --- Channel reconnect config & env overrides ---
+
+func TestLoad_ChannelReconnect_JSONAndEnvOverrides(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json5")
+	content := `{
+		"channels": {
+			"reconnect": {
+				"enabled": true,
+				"initial_delay_sec": 10,
+				"max_delay_sec": 120,
+				"backoff_factor": 1.5,
+				"max_attempts": 8
+			}
+		}
+	}`
+	if err := os.WriteFile(cfgPath, []byte(content), 0644); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	cfg, err := Load(cfgPath)
+	if err != nil {
+		t.Fatalf("load error: %v", err)
+	}
+	if cfg.Channels.Reconnect == nil {
+		t.Fatal("expected Channels.Reconnect to be loaded")
+	}
+	if cfg.Channels.Reconnect.Enabled == nil || !*cfg.Channels.Reconnect.Enabled {
+		t.Fatalf("enabled = %v, want true", cfg.Channels.Reconnect.Enabled)
+	}
+	if cfg.Channels.Reconnect.InitialDelaySec != 10 {
+		t.Fatalf("initial_delay_sec = %d, want 10", cfg.Channels.Reconnect.InitialDelaySec)
+	}
+	if cfg.Channels.Reconnect.MaxDelaySec != 120 {
+		t.Fatalf("max_delay_sec = %d, want 120", cfg.Channels.Reconnect.MaxDelaySec)
+	}
+	if cfg.Channels.Reconnect.BackoffFactor != 1.5 {
+		t.Fatalf("backoff_factor = %v, want 1.5", cfg.Channels.Reconnect.BackoffFactor)
+	}
+	if cfg.Channels.Reconnect.MaxAttempts != 8 {
+		t.Fatalf("max_attempts = %d, want 8", cfg.Channels.Reconnect.MaxAttempts)
+	}
+
+	// Env vars override file values.
+	t.Setenv("GOCLAW_CHANNEL_RECONNECT_ENABLED", "false")
+	t.Setenv("GOCLAW_CHANNEL_RECONNECT_INITIAL_DELAY_SEC", "3")
+	t.Setenv("GOCLAW_CHANNEL_RECONNECT_MAX_DELAY_SEC", "60")
+	t.Setenv("GOCLAW_CHANNEL_RECONNECT_BACKOFF_FACTOR", "2.5")
+	t.Setenv("GOCLAW_CHANNEL_RECONNECT_MAX_ATTEMPTS", "0")
+
+	cfg, err = Load(cfgPath)
+	if err != nil {
+		t.Fatalf("load with env error: %v", err)
+	}
+	if cfg.Channels.Reconnect == nil {
+		t.Fatal("expected Channels.Reconnect")
+	}
+	if cfg.Channels.Reconnect.Enabled == nil || *cfg.Channels.Reconnect.Enabled {
+		t.Fatalf("env enabled = %v, want false", cfg.Channels.Reconnect.Enabled)
+	}
+	if cfg.Channels.Reconnect.InitialDelaySec != 3 {
+		t.Fatalf("env initial_delay_sec = %d, want 3", cfg.Channels.Reconnect.InitialDelaySec)
+	}
+	if cfg.Channels.Reconnect.MaxDelaySec != 60 {
+		t.Fatalf("env max_delay_sec = %d, want 60", cfg.Channels.Reconnect.MaxDelaySec)
+	}
+	if cfg.Channels.Reconnect.BackoffFactor != 2.5 {
+		t.Fatalf("env backoff_factor = %v, want 2.5", cfg.Channels.Reconnect.BackoffFactor)
+	}
+	if cfg.Channels.Reconnect.MaxAttempts != 0 {
+		t.Fatalf("env max_attempts = %d, want 0", cfg.Channels.Reconnect.MaxAttempts)
+	}
+}

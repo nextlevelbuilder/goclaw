@@ -223,6 +223,7 @@ type BaseChannel struct {
 	running          bool
 	stateMu          sync.RWMutex
 	health           ChannelHealth
+	onHealthChange   func(ChannelHealth)
 	allowList        []string
 	agentID          string                  // for DB instances: routes to specific agent (empty = use resolveAgentRoute)
 	tenantID         uuid.UUID               // for DB instances: tenant scope (zero = master tenant fallback)
@@ -555,15 +556,50 @@ func (c *BaseChannel) MarkStopped(summary string) {
 	c.setHealth(NewChannelHealth(ChannelHealthStateStopped, summary, "", ChannelFailureKindUnknown, false))
 }
 
-func (c *BaseChannel) setHealth(snapshot ChannelHealth) {
+// SetHealthChangeCallback registers an optional callback invoked whenever
+// BaseChannel updates its runtime health snapshot. Called outside stateMu.
+func (c *BaseChannel) SetHealthChangeCallback(fn func(ChannelHealth)) {
+	c.stateMu.Lock()
+	c.onHealthChange = fn
+	c.stateMu.Unlock()
+}
+
+// RestoreHealthHistory seeds cumulative failure/recovery timestamps from a
+// previous channel instance before a reconnect/restart attempt begins.
+func (c *BaseChannel) RestoreHealthHistory(prev ChannelHealth) {
 	c.stateMu.Lock()
 	defer c.stateMu.Unlock()
 
+	c.health.FailureCount = prev.FailureCount
+	c.health.ConsecutiveFailures = prev.ConsecutiveFailures
+	c.health.FirstFailedAt = prev.FirstFailedAt
+	c.health.LastFailedAt = prev.LastFailedAt
+	c.health.LastHealthyAt = prev.LastHealthyAt
+	c.health.ReconnectAttempt = prev.ReconnectAttempt
+	if isFailureState(prev.State) {
+		c.health.State = prev.State
+		c.health.Summary = prev.Summary
+		c.health.Detail = prev.Detail
+		c.health.FailureKind = prev.FailureKind
+		c.health.Retryable = prev.Retryable
+		c.health.CheckedAt = prev.CheckedAt
+		c.health.Remediation = prev.Remediation
+	}
+}
+
+func (c *BaseChannel) setHealth(snapshot ChannelHealth) {
+	c.stateMu.Lock()
 	snapshot.ChannelType = c.Type()
 	snapshot = mergeChannelHealth(c.health, snapshot)
 	snapshot.Running = snapshot.State == ChannelHealthStateHealthy || snapshot.State == ChannelHealthStateDegraded
 	c.running = snapshot.Running
 	c.health = snapshot
+	cb := c.onHealthChange
+	c.stateMu.Unlock()
+
+	if cb != nil {
+		cb(snapshot)
+	}
 }
 
 // Bus returns the message bus reference.

@@ -217,6 +217,21 @@ func (d *gatewayDeps) runLifecycle(
 		d.pgStores.Cron.SetDefaultTimezone(updatedCfg.Cron.DefaultTimezone)
 	})
 
+	// Reload channel reconnect policy on config changes via pub/sub.
+	if d.channelMgr != nil {
+		d.msgBus.Subscribe("channel-reconnect-config-reload", func(evt bus.Event) {
+			if evt.Name != bus.TopicConfigChanged {
+				return
+			}
+			updatedCfg, ok := evt.Payload.(*config.Config)
+			if !ok {
+				return
+			}
+			d.channelMgr.SetReconnectConfig(channels.ReconnectConfigFromConfig(updatedCfg.Channels.Reconnect))
+			slog.Info("channel reconnect config reloaded via pub/sub")
+		})
+	}
+
 	// Reload web_fetch domain policy on config changes via pub/sub.
 	d.msgBus.Subscribe("webfetch-config-reload", func(evt bus.Event) {
 		if evt.Name != bus.TopicConfigChanged {

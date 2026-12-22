@@ -248,6 +248,10 @@ func (c *Channel) Start(ctx context.Context) error {
 		},
 	})
 	if err != nil {
+		if c.albumAgg != nil {
+			c.albumAgg.Stop()
+			c.albumAgg = nil
+		}
 		cancel()
 		return fmt.Errorf("start long polling: %w", err)
 	}

@@ -309,6 +309,38 @@ func (c *Config) applyEnvOverrides() {
 	envBool("GOCLAW_SKILLS_SLASH_COMMANDS_PARTIAL_MATCHING", &c.Skills.SlashCommands.PartialMatching)
 	envStr("GOCLAW_SKILLS_SLASH_COMMANDS_PREFIX", &c.Skills.SlashCommands.Prefix)
 
+	// Channel automatic reconnect policy overrides (useful for Kubernetes/sidecar deployments).
+	ensureReconnect := func() *ChannelReconnectConfig {
+		if c.Channels.Reconnect == nil {
+			c.Channels.Reconnect = &ChannelReconnectConfig{}
+		}
+		return c.Channels.Reconnect
+	}
+	if v := os.Getenv("GOCLAW_CHANNEL_RECONNECT_ENABLED"); v != "" {
+		b := parseEnvBool(v)
+		ensureReconnect().Enabled = &b
+	}
+	if v := os.Getenv("GOCLAW_CHANNEL_RECONNECT_INITIAL_DELAY_SEC"); v != "" {
+		if sec, err := strconv.Atoi(v); err == nil && sec > 0 {
+			ensureReconnect().InitialDelaySec = sec
+		}
+	}
+	if v := os.Getenv("GOCLAW_CHANNEL_RECONNECT_MAX_DELAY_SEC"); v != "" {
+		if sec, err := strconv.Atoi(v); err == nil && sec > 0 {
+			ensureReconnect().MaxDelaySec = sec
+		}
+	}
+	if v := os.Getenv("GOCLAW_CHANNEL_RECONNECT_BACKOFF_FACTOR"); v != "" {
+		if f, err := strconv.ParseFloat(v, 64); err == nil && f >= 1.0 {
+			ensureReconnect().BackoffFactor = f
+		}
+	}
+	if v := os.Getenv("GOCLAW_CHANNEL_RECONNECT_MAX_ATTEMPTS"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
+			ensureReconnect().MaxAttempts = n
+		}
+	}
+
 	// Database
 	envStr("GOCLAW_POSTGRES_DSN", &c.Database.PostgresDSN)
 	envStr("GOCLAW_REDIS_DSN", &c.Database.RedisDSN)

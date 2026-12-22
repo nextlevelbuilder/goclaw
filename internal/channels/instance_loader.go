@@ -2,7 +2,9 @@ package channels
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -48,6 +50,8 @@ type InstanceLoader struct {
 	mu                sync.Mutex
 	loaded            map[string]struct{}  // channel names managed by this loader
 	loadedIDs         map[string]uuid.UUID // channel name -> DB instance ID
+	inFlightRestarts  map[string]struct{}  // channel names currently executing single-instance restart
+	reloadGen         uint64               // monotonic counter bumped on full Reload/Stop
 }
 
 // NewInstanceLoader creates a new InstanceLoader.
@@ -58,16 +62,21 @@ func NewInstanceLoader(
 	msgBus *bus.MessageBus,
 	pairingSvc store.PairingStore,
 ) *InstanceLoader {
-	return &InstanceLoader{
-		store:      s,
-		agentStore: agentStore,
-		factories:  make(map[string]ChannelFactory),
-		manager:    mgr,
-		msgBus:     msgBus,
-		pairingSvc: pairingSvc,
-		loaded:     make(map[string]struct{}),
-		loadedIDs:  make(map[string]uuid.UUID),
+	l := &InstanceLoader{
+		store:            s,
+		agentStore:       agentStore,
+		factories:        make(map[string]ChannelFactory),
+		manager:          mgr,
+		msgBus:           msgBus,
+		pairingSvc:       pairingSvc,
+		loaded:           make(map[string]struct{}),
+		loadedIDs:        make(map[string]uuid.UUID),
+		inFlightRestarts: make(map[string]struct{}),
 	}
+	if mgr != nil {
+		mgr.SetChannelRestarter(l.RestartChannelByName)
+	}
+	return l
 }
 
 // SetProviderRegistry sets the provider registry for pending message compaction.
@@ -125,6 +134,7 @@ func (l *InstanceLoader) Reload(ctx context.Context) {
 	defer l.mu.Unlock()
 
 	// Stop and unregister old channels
+	l.reloadGen++
 	for name := range l.loaded {
 		if ch, ok := l.manager.GetChannel(name); ok {
 			if err := ch.Stop(ctx); err != nil {
@@ -146,10 +156,15 @@ func (l *InstanceLoader) Reload(ctx context.Context) {
 		return
 	}
 
+	runCtx := ctx
+	if l.manager != nil {
+		runCtx = l.manager.ChannelContextOr(ctx)
+	}
+
 	registered := 0
 	for _, inst := range instances {
 		// Reload must start channels immediately (StartAll was called at boot, not again).
-		if err := l.loadInstance(ctx, inst, true); err != nil {
+		if err := l.loadInstance(runCtx, inst, true); err != nil {
 			slog.Error("failed to reload channel instance",
 				"name", inst.Name, "type", inst.ChannelType, "error", err)
 			continue
@@ -192,7 +207,12 @@ func (l *InstanceLoader) LoadInstanceByID(ctx context.Context, id uuid.UUID) err
 		return nil
 	}
 
-	if err := l.loadInstance(ctx, *inst, true); err != nil {
+	runCtx := ctx
+	if l.manager != nil {
+		runCtx = l.manager.ChannelContextOr(ctx)
+	}
+
+	if err := l.loadInstance(runCtx, *inst, true); err != nil {
 		return err
 	}
 
@@ -200,11 +220,127 @@ func (l *InstanceLoader) LoadInstanceByID(ctx context.Context, id uuid.UUID) err
 	return nil
 }
 
+// RestartChannelByName rebuilds and starts a DB-managed channel instance by name.
+// Intended as the ChannelRestarter callback invoked by Manager's background reconnect loop.
+func (l *InstanceLoader) RestartChannelByName(runCtx context.Context, name string) error {
+	l.mu.Lock()
+	id, ok := l.loadedIDs[name]
+	if !ok {
+		l.mu.Unlock()
+		return ErrChannelNotManaged
+	}
+	if _, busy := l.inFlightRestarts[name]; busy {
+		l.mu.Unlock()
+		return ErrChannelRestartInProgress
+	}
+	l.inFlightRestarts[name] = struct{}{}
+	l.mu.Unlock()
+	defer l.releaseRestart(name)
+
+	inst, err := l.store.Get(store.WithCrossTenant(runCtx), id)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			l.cleanupRemovedInstance(name)
+			return ErrChannelDeleted
+		}
+		return err
+	}
+	if !inst.Enabled {
+		l.cleanupRemovedInstance(name)
+		return ErrChannelDisabled
+	}
+
+	return l.restartInstanceSync(runCtx, *inst)
+}
+
+func (l *InstanceLoader) releaseRestart(name string) {
+	l.mu.Lock()
+	delete(l.inFlightRestarts, name)
+	l.mu.Unlock()
+}
+
+func (l *InstanceLoader) cleanupRemovedInstance(name string) {
+	l.mu.Lock()
+	delete(l.loaded, name)
+	delete(l.loadedIDs, name)
+	l.mu.Unlock()
+
+	if l.manager == nil {
+		return
+	}
+	if ch, ok := l.manager.GetChannel(name); ok {
+		stopCtx, stopCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		if err := ch.Stop(stopCtx); err != nil {
+			slog.Warn("failed to stop removed/disabled channel during reconnect", "name", name, "error", err)
+		}
+		stopCancel()
+	}
+	l.manager.UnregisterChannel(name)
+}
+
+func (l *InstanceLoader) restartInstanceSync(runCtx context.Context, inst store.ChannelInstanceData) error {
+	l.mu.Lock()
+	startGen := l.reloadGen
+	l.mu.Unlock()
+
+	if l.manager != nil {
+		l.manager.beginChannelStart(inst.Name)
+		defer l.manager.endChannelStart(inst.Name)
+	}
+
+	if l.manager != nil {
+		if oldCh, ok := l.manager.GetChannel(inst.Name); ok {
+			stopCtx, stopCancel := context.WithTimeout(context.Background(), 10*time.Second)
+			if err := oldCh.Stop(stopCtx); err != nil {
+				slog.Warn("failed to stop channel instance before restart", "name", inst.Name, "error", err)
+			}
+			stopCancel()
+		}
+	}
+
+	ch, buildErr := l.buildChannel(runCtx, inst)
+	if buildErr != nil {
+		if l.manager != nil {
+			l.manager.RecordFailureForType(inst.Name, inst.ChannelType, "", buildErr)
+		}
+		return buildErr
+	}
+	if ch == nil {
+		// Unsupported channel type or missing credentials (already recorded as non-retryable config failure).
+		return fmt.Errorf("channel instance %q is not ready to start", inst.Name)
+	}
+
+	l.mu.Lock()
+	if l.reloadGen != startGen {
+		l.mu.Unlock()
+		stopCtx, stopCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		_ = ch.Stop(stopCtx)
+		stopCancel()
+		return context.Canceled
+	}
+	l.loaded[inst.Name] = struct{}{}
+	l.loadedIDs[inst.Name] = inst.ID
+	l.mu.Unlock()
+
+	if l.manager != nil {
+		l.manager.ReplaceChannel(inst.Name, ch)
+	}
+
+	instCtx := store.WithTenantID(runCtx, inst.TenantID)
+	err := l.startChannelWithTimeoutErr(instCtx, inst, ch, false)
+	if err == nil {
+		slog.Info("channel instance restarted",
+			"name", inst.Name, "type", inst.ChannelType, "agent_id", inst.AgentID)
+	}
+	return err
+}
+
 // Stop stops all managed channels.
 func (l *InstanceLoader) Stop(ctx context.Context) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
+	l.reloadGen++
 	for name := range l.loaded {
 		if ch, ok := l.manager.GetChannel(name); ok {
 			if err := ch.Stop(ctx); err != nil {
@@ -264,6 +400,38 @@ func (l *InstanceLoader) loadInstance(ctx context.Context, inst store.ChannelIns
 	l.loaded[inst.Name] = struct{}{}
 	l.loadedIDs[inst.Name] = inst.ID
 
+	ch, err := l.buildChannel(ctx, inst)
+	if err != nil {
+		l.manager.RecordFailureForType(inst.Name, inst.ChannelType, "", err)
+		return err
+	}
+	if ch == nil {
+		return nil
+	}
+
+	l.manager.RegisterChannel(inst.Name, ch)
+
+	// Start the channel if requested (Reload path). LoadAll defers to StartAll.
+	// Bound the wait so one hung Start() can't block Reload()'s mutex and wedge
+	// every subsequent reload. Important: we pass the caller's ctx (not a
+	// timeout-wrapped one) to ch.Start so long-running goroutines the channel
+	// derives from it — e.g. Telegram's pollCtx — are not cancelled out from
+	// under a successful start.
+	if autoStart {
+		instCtx := store.WithTenantID(ctx, inst.TenantID)
+		l.manager.beginChannelStart(inst.Name)
+		_ = l.startChannelWithTimeoutErr(instCtx, inst, ch, true)
+		l.manager.endChannelStart(inst.Name)
+	}
+
+	slog.Info("channel instance loaded",
+		"name", inst.Name, "type", inst.ChannelType, "agent_id", inst.AgentID)
+	return nil
+}
+
+// buildChannel constructs and configures a Channel from DB instance metadata without
+// registering or starting it. Safe to call without holding l.mu.
+func (l *InstanceLoader) buildChannel(ctx context.Context, inst store.ChannelInstanceData) (Channel, error) {
 	factory, ok := l.factories[inst.ChannelType]
 	if !ok {
 		l.manager.RecordHealth(inst.Name, NewChannelHealthForType(
@@ -275,7 +443,7 @@ func (l *InstanceLoader) loadInstance(ctx context.Context, inst store.ChannelIns
 			false,
 		))
 		slog.Warn("no factory for channel type", "type", inst.ChannelType, "name", inst.Name)
-		return nil
+		return nil, nil
 	}
 
 	// Normalize config: convert string "true"/"false" to JSON booleans.
@@ -284,8 +452,7 @@ func (l *InstanceLoader) loadInstance(ctx context.Context, inst store.ChannelIns
 
 	ch, err := factory(inst.Name, inst.Credentials, cfg, l.msgBus, l.pairingSvc)
 	if err != nil {
-		l.manager.RecordFailureForType(inst.Name, inst.ChannelType, "", err)
-		return err
+		return nil, err
 	}
 	if ch == nil {
 		l.manager.RecordHealth(inst.Name, NewChannelHealthForType(
@@ -297,19 +464,18 @@ func (l *InstanceLoader) loadInstance(ctx context.Context, inst store.ChannelIns
 			false,
 		))
 		slog.Info("channel instance not ready (missing credentials)", "name", inst.Name, "type", inst.ChannelType)
-		return nil
+		return nil, nil
 	}
 
 	// Resolve agent_key from UUID — the routing system (Router, session keys) uses agent_key, not UUID.
 	// Use the instance's tenant_id to scope the agent lookup.
 	instCtx := store.WithTenantID(ctx, inst.TenantID)
 	var ag *store.AgentData
-	if base, ok := ch.(interface{ SetAgentID(string) }); ok {
+	if base, ok := ch.(interface{ SetAgentID(string) }); ok && l.agentStore != nil {
 		var err error
 		ag, err = l.agentStore.GetByID(instCtx, inst.AgentID)
 		if err != nil {
-			l.manager.RecordFailureForType(inst.Name, inst.ChannelType, "", fmt.Errorf("agent %s not found for channel %s: %w", inst.AgentID, inst.Name, err))
-			return fmt.Errorf("agent %s not found for channel %s: %w", inst.AgentID, inst.Name, err)
+			return nil, fmt.Errorf("agent %s not found for channel %s: %w", inst.AgentID, inst.Name, err)
 		}
 		base.SetAgentID(ag.AgentKey)
 	}
@@ -381,24 +547,11 @@ func (l *InstanceLoader) loadInstance(ctx context.Context, inst store.ChannelIns
 				"channel", inst.Name, "agent_id", inst.AgentID, "attempted_provider", attemptedProvider)
 		}
 	}
-	l.manager.RegisterChannel(inst.Name, ch)
 
-	// Start the channel if requested (Reload path). LoadAll defers to StartAll.
-	// Bound the wait so one hung Start() can't block Reload()'s mutex and wedge
-	// every subsequent reload. Important: we pass the caller's ctx (not a
-	// timeout-wrapped one) to ch.Start so long-running goroutines the channel
-	// derives from it — e.g. Telegram's pollCtx — are not cancelled out from
-	// under a successful start.
-	if autoStart {
-		l.startChannelWithTimeout(instCtx, inst, ch)
-	}
-
-	slog.Info("channel instance loaded",
-		"name", inst.Name, "type", inst.ChannelType, "agent_id", inst.AgentID)
-	return nil
+	return ch, nil
 }
 
-// startChannelWithTimeout runs ch.Start(ctx) in a goroutine and waits up to
+// startChannelWithTimeoutErr runs ch.Start(ctx) in a goroutine and waits up to
 // reloadStartTimeout for it to return. On timeout we stop the partially-started
 // channel and record a failure so Reload() can move on to the next instance.
 //
@@ -408,7 +561,7 @@ func (l *InstanceLoader) loadInstance(ctx context.Context, inst store.ChannelIns
 // the caller ctx entirely — is drained asynchronously so its goroutine doesn't
 // block forever on the send to startErr. If it eventually reports success,
 // we've already called Stop, which is idempotent across channel impls.
-func (l *InstanceLoader) startChannelWithTimeout(ctx context.Context, inst store.ChannelInstanceData, ch Channel) {
+func (l *InstanceLoader) startChannelWithTimeoutErr(ctx context.Context, inst store.ChannelInstanceData, ch Channel, scheduleOnFailure bool) error {
 	startErr := make(chan error, 1)
 	go func() { startErr <- ch.Start(ctx) }()
 
@@ -419,11 +572,17 @@ func (l *InstanceLoader) startChannelWithTimeout(ctx context.Context, inst store
 	case err := <-startErr:
 		if err != nil {
 			l.manager.recordChannelStartFailure(inst.Name, ch, "", err)
+			if scheduleOnFailure {
+				if snap, ok := l.manager.GetChannelHealth(inst.Name); ok && snap.Retryable {
+					l.manager.ScheduleReconnect(inst.Name)
+				}
+			}
 			slog.Error("channel instance start failed",
 				"name", inst.Name, "type", inst.ChannelType, "error", err)
-			return
+			return err
 		}
 		l.manager.RecordHealth(inst.Name, snapshotChannelHealth(ch))
+		return nil
 
 	case <-timer.C:
 		// Stop the channel in a bounded window so we don't trade one hang for another.
@@ -436,6 +595,9 @@ func (l *InstanceLoader) startChannelWithTimeout(ctx context.Context, inst store
 
 		timeoutErr := fmt.Errorf("start timed out after %s (type=%s)", reloadStartTimeout, inst.ChannelType)
 		l.manager.recordChannelStartFailure(inst.Name, ch, "", timeoutErr)
+		if scheduleOnFailure {
+			l.manager.ScheduleReconnect(inst.Name)
+		}
 		slog.Error("channel instance start timed out",
 			"name", inst.Name, "type", inst.ChannelType, "timeout", reloadStartTimeout)
 
@@ -451,5 +613,6 @@ func (l *InstanceLoader) startChannelWithTimeout(ctx context.Context, inst store
 			slog.Warn("channel instance start succeeded after timeout; already stopped",
 				"name", inst.Name, "type", inst.ChannelType)
 		}()
+		return timeoutErr
 	}
 }
