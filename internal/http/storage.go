@@ -42,6 +42,9 @@ type StorageHandler struct {
 
 // NewStorageHandler creates a handler for workspace storage management.
 func NewStorageHandler(baseDir string, tenants ...store.TenantStore) *StorageHandler {
+	if baseDir != "" {
+		baseDir = filepath.Clean(baseDir)
+	}
 	h := &StorageHandler{baseDir: baseDir}
 	if len(tenants) > 0 {
 		h.tenants = tenants[0]
@@ -217,7 +220,7 @@ func (h *StorageHandler) handleList(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		rootDir = filepath.Join(base, filepath.Clean(subPath))
-		if !strings.HasPrefix(rootDir, base) {
+		if !pathWithinDir(rootDir, base) {
 			slog.Warn("security.storage_escape", "resolved", rootDir, "root", base)
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T(locale, i18n.MsgInvalidPath)})
 			return
@@ -582,7 +585,7 @@ func (h *StorageHandler) handleUpload(w http.ResponseWriter, r *http.Request) {
 	targetDir := base
 	if subPath != "" {
 		targetDir = filepath.Join(base, filepath.Clean(subPath))
-		if !strings.HasPrefix(targetDir, base) {
+		if !pathWithinDir(targetDir, base) {
 			slog.Warn("security.storage_upload_escape", "resolved", targetDir, "root", base)
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T(locale, i18n.MsgInvalidPath)})
 			return
