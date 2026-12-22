@@ -13,6 +13,8 @@ var SlugRegexp = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*[a-z0-9]$`)
 // Also returns the full parsed frontmatter as a map for DB storage.
 func ParseSkillFrontmatter(content string) (name, description, slug string, allFields map[string]string) {
 	allFields = make(map[string]string)
+	// Some Windows editors prepend a UTF-8 BOM, which would hide the opening "---".
+	content = strings.TrimPrefix(content, "\ufeff")
 	if !strings.HasPrefix(content, "---") {
 		return "", "", "", allFields
 	}
