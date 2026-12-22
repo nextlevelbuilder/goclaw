@@ -281,7 +281,8 @@ func (p *OpenAIProvider) buildRequestBody(model string, req ChatRequest, stream 
 			strings.HasPrefix(capabilityModel, "gpt-6") ||
 			strings.HasPrefix(capabilityModel, "o1") ||
 			strings.HasPrefix(capabilityModel, "o3") ||
-			strings.HasPrefix(capabilityModel, "o4")
+			strings.HasPrefix(capabilityModel, "o4") ||
+			anthropicSkipsTemperature(capabilityModel)
 		// Kimi Coding rejects any temperature override — `invalid temperature: only
 		// 1 is allowed for this model`. Skip sending so the upstream applies its
 		// own default (1). Matches the model-locked behavior of o1/o3/o4.

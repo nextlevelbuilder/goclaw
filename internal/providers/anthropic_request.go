@@ -270,9 +270,10 @@ func (p *AnthropicProvider) buildRequestBody(model string, req ChatRequest, stre
 // anthropicSkipsTemperature reports whether the Messages API rejects sampling
 // parameters for this model. Claude Opus/Sonnet 4.6+ return HTTP 400 when
 // temperature (and top_p/top_k) are included; omit them entirely. Haiku 5+
-// rejects them too, while Haiku 4.5 still accepts them.
+// rejects them too, while Haiku 4.5 still accepts them. Handles both hyphenated
+// (claude-opus-4-7) and dotted (anthropic/claude-opus-4.7) proxy model IDs.
 func anthropicSkipsTemperature(model string) bool {
-	m := strings.ToLower(model)
+	m := strings.ToLower(modelFamily(model))
 	if anthropicHaikuAtLeast5(m) {
 		return true
 	}
@@ -282,25 +283,42 @@ func anthropicSkipsTemperature(model string) bool {
 			continue
 		}
 
-		majorPart, afterMajor, hasMinor := strings.Cut(after, "-")
-		major, err := strconv.Atoi(majorPart)
-		if err != nil {
+		major, rest, ok := parseLeadingInt(after)
+		if !ok {
 			continue
 		}
 		if major > 4 {
 			return true
 		}
-		if major < 4 || !hasMinor {
+		if major < 4 || len(rest) == 0 || (rest[0] != '-' && rest[0] != '.') {
 			continue
 		}
 
-		minorPart, _, _ := strings.Cut(afterMajor, "-")
-		minor, err := strconv.Atoi(minorPart)
-		if err == nil && minor >= 6 {
+		minor, _, ok := parseLeadingInt(rest[1:])
+		// Dated snapshots such as claude-sonnet-4-20250514 put an 8-digit
+		// date in this position. Those are 4.0 models and still accept temperature.
+		if ok && minor >= 6 && minor < 100 {
 			return true
 		}
 	}
 	return false
+}
+
+// parseLeadingInt parses a leading ASCII decimal integer from s and returns
+// the value and the remaining suffix.
+func parseLeadingInt(s string) (int, string, bool) {
+	i := 0
+	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+		i++
+	}
+	if i == 0 {
+		return 0, s, false
+	}
+	n, err := strconv.Atoi(s[:i])
+	if err != nil {
+		return 0, s, false
+	}
+	return n, s[i:], true
 }
 
 // anthropicUsesAdaptiveThinking reports models that reject thinking.type=enabled
@@ -349,9 +367,8 @@ func anthropicHaikuAtLeast5(m string) bool {
 	if !ok {
 		return false
 	}
-	majorPart, _, _ := strings.Cut(after, "-")
-	major, err := strconv.Atoi(majorPart)
-	return err == nil && major >= 5
+	major, _, ok := parseLeadingInt(after)
+	return ok && major >= 5
 }
 
 // anthropicManualThinking reports whether the body uses legacy
