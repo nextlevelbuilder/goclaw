@@ -59,6 +59,9 @@ update_env() {
   if grep -q "^${key}=" "$ENV_FILE" 2>/dev/null; then
     sed "s|^${key}=.*|${key}='${value}'|" "$ENV_FILE" > "$ENV_FILE.tmp" && mv "$ENV_FILE.tmp" "$ENV_FILE"
   else
+    if [ -s "$ENV_FILE" ] && [ -n "$(tail -c1 "$ENV_FILE")" ]; then
+      echo "" >> "$ENV_FILE"
+    fi
     echo "${key}='${value}'" >> "$ENV_FILE"
   fi
 }
