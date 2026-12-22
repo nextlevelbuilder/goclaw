@@ -16,6 +16,23 @@ import anthropic
 from scripts.utils import parse_skill_md
 
 
+def _thinking_config(model: str) -> dict:
+    """Return the thinking parameter the model accepts.
+
+    Claude Opus 4.7+ and the Claude 5 family reject a manual token budget with
+    HTTP 400. Their display defaults to "omitted", so ask for the summary that
+    goes into the transcript.
+    """
+    # The minor version is at most two digits, so dated IDs such as
+    # claude-sonnet-4-20250514 are not read as 4.20250514.
+    if re.search(
+        r"claude-(fable|mythos|(opus|sonnet|haiku)-([5-9]|\d\d)(?!\d)|(opus|sonnet)-4-([7-9]|\d\d)(?!\d))",
+        model.lower(),
+    ):
+        return {"type": "adaptive", "display": "summarized"}
+    return {"type": "enabled", "budget_tokens": 10000}
+
+
 def improve_description(
     client: anthropic.Anthropic,
     skill_name: str,
@@ -114,10 +131,7 @@ Please respond with only the new description text in <new_description> tags, not
     response = client.messages.create(
         model=model,
         max_tokens=16000,
-        thinking={
-            "type": "enabled",
-            "budget_tokens": 10000,
-        },
+        thinking=_thinking_config(model),
         messages=[{"role": "user", "content": prompt}],
     )
 
@@ -151,10 +165,7 @@ Please respond with only the new description text in <new_description> tags, not
         shorten_response = client.messages.create(
             model=model,
             max_tokens=16000,
-            thinking={
-                "type": "enabled",
-                "budget_tokens": 10000,
-            },
+            thinking=_thinking_config(model),
             messages=[
                 {"role": "user", "content": prompt},
                 {"role": "assistant", "content": text},
