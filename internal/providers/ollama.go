@@ -189,12 +189,17 @@ func (p *OllamaProvider) Capabilities() ProviderCapabilities {
 func (p *OllamaProvider) Chat(ctx context.Context, req ChatRequest) (*ChatResponse, error) {
 	var result *ChatResponse
 	var chatErr error
+	// Some models emit reasoning even with think=false; see OptStripThinking.
+	strip, _ := req.Options[OptStripThinking].(bool)
 
 	fn := func() (*ChatResponse, error) {
 		var finalResp *ChatResponse
 		streamFn := func(resp ollamaapi.ChatResponse) error {
 			if resp.Done {
 				finalResp = p.buildResponse(resp)
+				if strip {
+					finalResp.Thinking = ""
+				}
 			}
 			return nil
 		}
@@ -216,6 +221,8 @@ func (p *OllamaProvider) Chat(ctx context.Context, req ChatRequest) (*ChatRespon
 func (p *OllamaProvider) ChatStream(ctx context.Context, req ChatRequest, onChunk func(StreamChunk)) (*ChatResponse, error) {
 	// Set when the stream fails after output already reached the caller.
 	var partialErr error
+	// Some models emit reasoning even with think=false; see OptStripThinking.
+	strip, _ := req.Options[OptStripThinking].(bool)
 
 	fn := func() (*ChatResponse, error) {
 		acc := &ChatResponse{FinishReason: "stop"}
@@ -231,7 +238,7 @@ func (p *OllamaProvider) ChatStream(ctx context.Context, req ChatRequest, onChun
 			}
 
 			thinking := resp.Message.Thinking
-			if thinking != "" {
+			if thinking != "" && !strip {
 				acc.Thinking += thinking
 				emitted = true
 				onChunk(StreamChunk{Thinking: thinking})
