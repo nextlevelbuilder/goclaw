@@ -134,6 +134,13 @@ func (p *CodexProvider) buildRequestBody(req ChatRequest, stream bool) map[strin
 			}
 		}
 		body["tools"] = tools
+		if len(tools) > 0 {
+			if tc, ok := req.Options[OptToolChoice]; ok && tc != nil {
+				if s, isStr := tc.(string); !isStr || s != "" {
+					body["tool_choice"] = tc
+				}
+			}
+		}
 	}
 
 	if level, ok := req.Options[OptThinkingLevel].(string); ok && level != "" && level != "off" {

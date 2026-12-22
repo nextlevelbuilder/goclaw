@@ -264,7 +264,36 @@ func (p *AnthropicProvider) buildRequestBody(model string, req ChatRequest, stre
 		}
 	}
 
+	if tools, ok := body["tools"].([]map[string]any); ok && len(tools) > 0 {
+		if tc := anthropicToolChoice(req.Options[OptToolChoice]); tc != nil {
+			tcType, _ := tc["type"].(string)
+			_, thinkingEnabled := body["thinking"]
+			if !thinkingEnabled || (tcType != "any" && tcType != "tool") {
+				body["tool_choice"] = tc
+			}
+		}
+	}
+
 	return body
+}
+
+func anthropicToolChoice(raw any) map[string]any {
+	switch v := raw.(type) {
+	case string:
+		switch v {
+		case "required", "any":
+			return map[string]any{"type": "any"}
+		case "auto":
+			return map[string]any{"type": "auto"}
+		case "none":
+			return map[string]any{"type": "none"}
+		}
+	case map[string]any:
+		if len(v) > 0 {
+			return v
+		}
+	}
+	return nil
 }
 
 // anthropicSkipsTemperature reports whether the Messages API rejects sampling
