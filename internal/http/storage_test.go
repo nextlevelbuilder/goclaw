@@ -432,3 +432,60 @@ func newStorageUploadRequest(t *testing.T, target, field, filename, content stri
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 	return req
 }
+
+func TestStorageTrailingSlashBaseDir(t *testing.T) {
+	baseDir := t.TempDir()
+	writeStorageTestFile(t, filepath.Join(baseDir, "hello.txt"), "hi")
+	writeStorageTestFile(t, filepath.Join(baseDir, "move.txt"), "move me")
+	writeStorageTestFile(t, filepath.Join(baseDir, "delete.txt"), "delete me")
+
+	handler := NewStorageHandler(baseDir + string(filepath.Separator))
+	masterCtx := store.WithTenantID(context.Background(), store.MasterTenantID)
+
+	t.Run("list", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/v1/storage/files?path=.", nil).WithContext(masterCtx)
+		rr := httptest.NewRecorder()
+		handler.handleList(rr, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("handleList(?path=.) status = %d, want 200: %s", rr.Code, rr.Body.String())
+		}
+	})
+
+	t.Run("upload", func(t *testing.T) {
+		req := newStorageUploadRequest(t, "/v1/storage/files?path=.", "file", "up.txt", "content").WithContext(masterCtx)
+		rr := httptest.NewRecorder()
+		handler.handleUpload(rr, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("handleUpload(?path=.) status = %d, want 200: %s", rr.Code, rr.Body.String())
+		}
+	})
+
+	t.Run("read", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/v1/storage/files/hello.txt", nil).WithContext(masterCtx)
+		req.SetPathValue("path", "hello.txt")
+		rr := httptest.NewRecorder()
+		handler.handleRead(rr, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("handleRead(hello.txt) status = %d, want 200: %s", rr.Code, rr.Body.String())
+		}
+	})
+
+	t.Run("move", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPut, "/v1/storage/move?from=move.txt&to=moved.txt", nil).WithContext(masterCtx)
+		rr := httptest.NewRecorder()
+		handler.handleMove(rr, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("handleMove(move.txt -> moved.txt) status = %d, want 200: %s", rr.Code, rr.Body.String())
+		}
+	})
+
+	t.Run("delete", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodDelete, "/v1/storage/files/delete.txt", nil).WithContext(masterCtx)
+		req.SetPathValue("path", "delete.txt")
+		rr := httptest.NewRecorder()
+		handler.handleDelete(rr, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("handleDelete(delete.txt) status = %d, want 200: %s", rr.Code, rr.Body.String())
+		}
+	})
+}

@@ -3,6 +3,7 @@ package providers
 import (
 	"context"
 	"encoding/base64"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -394,5 +395,55 @@ func TestOllamaChat_EOFBeforeDone(t *testing.T) {
 			require.ErrorContains(t, err, "ollama: chat: stream ended before done")
 			assert.Nil(t, resp)
 		})
+	}
+}
+
+func TestOllamaProvider_StripThinking(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		fmt.Fprintln(w, `{"model":"gemma4","message":{"role":"assistant","thinking":"secret reasoning"},"done":false}`)
+		fmt.Fprintln(w, `{"model":"gemma4","message":{"role":"assistant","content":"hello"},"done":false}`)
+		fmt.Fprintln(w, `{"model":"gemma4","message":{"role":"assistant","content":""},"done":true,"done_reason":"stop"}`)
+	}))
+	defer srv.Close()
+
+	numCtx := 8192
+	p := NewOllamaProvider("ollama", srv.URL, "gemma4", &numCtx, nil)
+	req := ChatRequest{
+		Messages: []Message{{Role: "user", Content: "hi"}},
+		Options:  map[string]any{OptStripThinking: true},
+	}
+
+	var streamed string
+	resp, err := p.ChatStream(context.Background(), req, func(c StreamChunk) { streamed += c.Thinking })
+	if err != nil {
+		t.Fatalf("ChatStream: %v", err)
+	}
+	if streamed != "" || resp.Thinking != "" {
+		t.Errorf("thinking leaked: chunks=%q resp=%q", streamed, resp.Thinking)
+	}
+	if resp.Content != "hello" {
+		t.Errorf("content = %q, want %q", resp.Content, "hello")
+	}
+}
+
+func TestOllamaProvider_ChatStripThinking(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		fmt.Fprintln(w, `{"model":"gemma4","message":{"role":"assistant","content":"hello","thinking":"secret reasoning"},"done":true,"done_reason":"stop"}`)
+	}))
+	defer srv.Close()
+
+	numCtx := 8192
+	p := NewOllamaProvider("ollama", srv.URL, "gemma4", &numCtx, nil)
+	resp, err := p.Chat(context.Background(), ChatRequest{
+		Messages: []Message{{Role: "user", Content: "hi"}},
+		Options:  map[string]any{OptStripThinking: true},
+	})
+	if err != nil {
+		t.Fatalf("Chat: %v", err)
+	}
+	if resp.Thinking != "" || resp.Content != "hello" {
+		t.Errorf("thinking = %q, content = %q; want empty thinking and %q", resp.Thinking, resp.Content, "hello")
 	}
 }

@@ -85,7 +85,11 @@ func storageIsHiddenPath(ctx context.Context, rel string) bool {
 func storageTenantBaseDir(ctx context.Context, cfg *config.Config) string {
 	tid := store.TenantIDFromContext(ctx)
 	slug := store.TenantSlugFromContext(ctx)
-	return config.TenantDataDir(cfg.DataDir, tid, slug)
+	dir := config.TenantDataDir(cfg.DataDir, tid, slug)
+	if dir != "" {
+		dir = filepath.Clean(dir)
+	}
+	return dir
 }
 
 // storageEvalSymlinkOrClean mirrors evalSymlinkOrClean.
@@ -169,7 +173,7 @@ func handleStorageList(cfg *config.Config) mcpserver.ToolHandlerFunc {
 				return mcpgo.NewToolResultError("storage.list: path not found: " + subPath), nil
 			}
 			rootDir = filepath.Join(base, filepath.Clean(subPath))
-			if !strings.HasPrefix(rootDir, base) {
+			if !storagePathWithinDir(rootDir, base) {
 				return mcpgo.NewToolResultError("storage.list: invalid path"), nil
 			}
 		}
@@ -262,7 +266,7 @@ func handleStorageSize(cfg *config.Config) mcpserver.ToolHandlerFunc {
 				return mcpgo.NewToolResultError("storage.size: path not found: " + subPath), nil
 			}
 			sizeBase = filepath.Join(base, filepath.Clean(subPath))
-			if !strings.HasPrefix(sizeBase, base) {
+			if !storagePathWithinDir(sizeBase, base) {
 				return mcpgo.NewToolResultError("storage.size: invalid path"), nil
 			}
 		}
