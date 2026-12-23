@@ -496,7 +496,7 @@ Trigger: Once per run, inside the iteration loop (between LLM calls)
 Output: In-memory messages replaced with [summary] + [recent 4 messages]
 ```
 
-If there is no clean split point (for example the history is only tool call/result pairs), compaction returns `ErrNotCompacted` and nothing is recorded as compacted. When the final request still exceeds the budget after every reduction step (prune, compact, shrink memory), ThinkStage stops the run with the localized `chat.context_budget_exceeded` notice instead of an error: the run's tool results are still persisted, and the trace is marked `error` with the stop reason. Memory flush and compaction attempts appear in the trace as `memory_flush` and `mid_loop_compaction` event spans.
+If there is no clean split point (for example the history is only tool call/result pairs), compaction returns `ErrNotCompacted` and nothing is recorded as compacted. As the last reduction step (after prune, compact and shrink memory), ThinkStage drops the oldest whole messages until the request fits. This needs no LLM, so it also works when summarization fails or times out. It never separates a tool call from its results and always keeps the current turn (the current user message and everything after it). The earlier-conversation summary sits at the start of the request, so it is dropped first; the summary stored in the session is kept. When the request still exceeds the budget, ThinkStage stops the run with the localized `chat.context_budget_exceeded` notice instead of an error: the run's tool results are still persisted, and the trace is marked `error` with the stop reason. Memory flush and compaction attempts appear in the trace as `memory_flush` and `mid_loop_compaction` event spans.
 
 ### Post-Run Compaction (After Completion)
 
@@ -515,6 +515,7 @@ flowchart TD
 
     SUMMARIZE["Step 2: Summarize (background goroutine)<br/>Keep last 4 messages<br/>LLM summarizes older messages<br/>temp=0.3, max_tokens=1024, timeout 120s"]
     SUMMARIZE --> SAVE
+    SUMMARIZE -->|Summarizer failed,<br/>run was under context pressure| TRUNCATE["Drop oldest whole messages<br/>until history fits the threshold<br/>IncrementCompaction()"]
 
     SAVE["Step 3: Save<br/>SetSummary() + TruncateHistory(4)<br/>IncrementCompaction()"]
 ```

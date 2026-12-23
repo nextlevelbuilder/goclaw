@@ -53,6 +53,7 @@ type ThinkState struct {
 // PruneState: owned by PruneStage.
 type PruneState struct {
 	MidLoopCompacted bool // true after first in-loop compaction
+	HistoryTruncated bool // true after the request guard dropped the oldest history
 	HistoryTokens    int  // last computed history token count
 	HistoryBudget    int  // contextWindow * maxHistoryShare
 }

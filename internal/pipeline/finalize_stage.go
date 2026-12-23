@@ -160,8 +160,9 @@ func (s *FinalizeStage) Execute(ctx context.Context, state *RunState) error {
 	// being thrown away — which both breaks the per-turn re-compaction loop (Việc 2)
 	// and advances the cumulative compaction count so episodic can progress (Việc 1-B).
 	// Both mid-loop paths (prune_stage + compactForFinalRequestBudget) set this flag.
+	// A run that had to truncate its history is under the same pressure.
 	if s.deps.MaybeSummarize != nil {
-		pressure := state.Prune.MidLoopCompacted || state.Compact.Unavailable || state.StopReason != ""
+		pressure := state.Prune.MidLoopCompacted || state.Prune.HistoryTruncated || state.Compact.Unavailable || state.StopReason != ""
 		s.deps.MaybeSummarize(ctx, state.Input.SessionKey, pressure)
 	}
 
