@@ -61,7 +61,8 @@ func isContextFile(path, workspace string) (fileName string, ok bool) {
 	if workspace != "" && filepath.IsAbs(path) {
 		cleanPath := filepath.Clean(path)
 		cleanWS := filepath.Clean(workspace)
-		if strings.HasPrefix(filepath.Dir(cleanPath), cleanWS) {
+		rel, err := filepath.Rel(cleanWS, filepath.Dir(cleanPath))
+		if err == nil && filepath.IsLocal(rel) {
 			return base, true
 		}
 	}
