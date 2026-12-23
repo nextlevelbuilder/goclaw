@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/nextlevelbuilder/goclaw/internal/audio"
 )
@@ -16,7 +17,8 @@ import (
 // which serves the Gemini 3.8 TTS models.
 //
 // These models read the text verbatim, so no style prefix is added. The API
-// accepts seed but has no temperature or penalty fields, so those are not sent.
+// accepts seed; temperature is deprecated there and penalties do not exist, so
+// those are not sent.
 func (p *Provider) synthesizeInteraction(ctx context.Context, model, voice, text string, opts audio.TTSOptions) (*audio.SynthResult, error) {
 	var content []map[string]any
 	var speechConfig any
@@ -100,8 +102,8 @@ func parseInteraction(respBytes []byte) (*audio.SynthResult, error) {
 		}
 		return nil, fmt.Errorf("gemini: interaction returned no audio (status=%s)", resp.Status)
 	}
-	if resp.Status == "incomplete" {
-		slog.Warn("tts.gemini.interaction-incomplete")
+	if resp.Status != "completed" {
+		slog.Warn("tts.gemini.interaction-not-completed", "status", resp.Status)
 	}
 
 	data, err := base64.StdEncoding.DecodeString(b64)
@@ -136,11 +138,12 @@ func splitTurns(text string, speakers []audio.SpeakerVoice) []speakerTurn {
 		}
 	}
 	for line := range strings.Lines(text) {
-		if label, rest, ok := strings.Cut(line, ":"); ok {
-			if name, known := matchSpeaker(label, speakers); known {
+		if i := strings.IndexAny(line, ":："); i >= 0 {
+			if name, known := matchSpeaker(line[:i], speakers); known {
 				flush()
 				current = speakerTurn{speaker: name}
-				line = rest
+				_, size := utf8.DecodeRuneInString(line[i:])
+				line = line[i+size:]
 			}
 		}
 		current.text += line

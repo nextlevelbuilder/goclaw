@@ -328,9 +328,9 @@ Served by the Interactions API (`POST /v1beta/interactions`):
 
 These models read the text verbatim, so no style prefix is added. Responses are
 already WAV and are passed through. Requests set `store: false`. Of the Gemini
-params only `seed` is sent: the API has no temperature or penalty fields. In
-multi-speaker mode, lines starting with a configured speaker name (`Joe: ...`)
-become separate turns.
+params only `seed` is sent: the API marks `temperature` as deprecated and has no
+penalty fields. In multi-speaker mode, lines starting with a configured speaker
+name (`Joe: ...`) become separate turns.
 
 Legacy, served by `generateContent` until Google shuts them down (2027-01-30):
 

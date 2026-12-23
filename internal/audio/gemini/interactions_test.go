@@ -106,6 +106,7 @@ func TestSplitTurns(t *testing.T) {
 		{"leading text before a label", "Intro\nJane: Hi", []speakerTurn{{"Joe", "Intro"}, {"Jane", "Hi"}}},
 		{"case and spacing", " joe : Hi\r\nJANE:Yo", []speakerTurn{{"Joe", "Hi"}, {"Jane", "Yo"}}},
 		{"label on its own line", "Joe:\nHi\n\nJane:\n", []speakerTurn{{"Joe", "Hi"}}},
+		{"full-width colon", "Joe：你好\nJane：再见", []speakerTurn{{"Joe", "你好"}, {"Jane", "再见"}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
