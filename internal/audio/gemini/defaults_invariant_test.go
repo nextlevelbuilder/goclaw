@@ -55,7 +55,7 @@ func captureGeminiBody(t *testing.T, cfg gemini.Config, opts audio.TTSOptions) (
 // Capabilities defaults produces a body byte-equivalent to the nil-Params request.
 // Guards against silent default flip when new params land.
 func TestDefaults_PreserveLegacyBody(t *testing.T) {
-	cfg := gemini.Config{APIKey: "test-key"}
+	cfg := gemini.Config{APIKey: "test-key", Model: "gemini-3.1-flash-tts-preview"}
 	p := gemini.NewProvider(cfg)
 	caps := p.Capabilities()
 
@@ -87,7 +87,7 @@ func TestDefaults_PreserveLegacyBody(t *testing.T) {
 // the checked-in golden fixture. Update the fixture file when intentional changes land.
 // Finding #10: external golden file catches simultaneous Default+tts.go drift.
 func TestGolden_DefaultBody(t *testing.T) {
-	cfg := gemini.Config{APIKey: "test-key", Voice: "Kore"}
+	cfg := gemini.Config{APIKey: "test-key", Voice: "Kore", Model: "gemini-3.1-flash-tts-preview"}
 	body, _ := captureGeminiBody(t, cfg, audio.TTSOptions{})
 
 	got, err := json.MarshalIndent(body, "", "  ")

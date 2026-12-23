@@ -9,7 +9,7 @@ import (
 
 // TestSynthesize_Params_Temperature verifies temperature lands in generationConfig.
 func TestSynthesize_Params_Temperature(t *testing.T) {
-	cfg := gemini.Config{APIKey: "k"}
+	cfg := gemini.Config{APIKey: "k", Model: "gemini-3.1-flash-tts-preview"}
 	body, _ := captureGeminiBody(t, cfg, audio.TTSOptions{
 		Params: map[string]any{"temperature": 1.5},
 	})
@@ -21,7 +21,7 @@ func TestSynthesize_Params_Temperature(t *testing.T) {
 
 // TestSynthesize_Params_Seed verifies seed lands in generationConfig.
 func TestSynthesize_Params_Seed(t *testing.T) {
-	cfg := gemini.Config{APIKey: "k"}
+	cfg := gemini.Config{APIKey: "k", Model: "gemini-3.1-flash-tts-preview"}
 	body, _ := captureGeminiBody(t, cfg, audio.TTSOptions{
 		Params: map[string]any{"seed": 12345},
 	})
@@ -34,7 +34,7 @@ func TestSynthesize_Params_Seed(t *testing.T) {
 
 // TestSynthesize_Params_PresencePenalty verifies presencePenalty in generationConfig.
 func TestSynthesize_Params_PresencePenalty(t *testing.T) {
-	cfg := gemini.Config{APIKey: "k"}
+	cfg := gemini.Config{APIKey: "k", Model: "gemini-3.1-flash-tts-preview"}
 	body, _ := captureGeminiBody(t, cfg, audio.TTSOptions{
 		Params: map[string]any{"presencePenalty": 0.3},
 	})
@@ -46,7 +46,7 @@ func TestSynthesize_Params_PresencePenalty(t *testing.T) {
 
 // TestSynthesize_Params_FrequencyPenalty verifies frequencyPenalty in generationConfig.
 func TestSynthesize_Params_FrequencyPenalty(t *testing.T) {
-	cfg := gemini.Config{APIKey: "k"}
+	cfg := gemini.Config{APIKey: "k", Model: "gemini-3.1-flash-tts-preview"}
 	body, _ := captureGeminiBody(t, cfg, audio.TTSOptions{
 		Params: map[string]any{"frequencyPenalty": -0.1},
 	})
@@ -58,7 +58,7 @@ func TestSynthesize_Params_FrequencyPenalty(t *testing.T) {
 
 // TestSynthesize_Params_AllFour verifies all four params land together.
 func TestSynthesize_Params_AllFour(t *testing.T) {
-	cfg := gemini.Config{APIKey: "k"}
+	cfg := gemini.Config{APIKey: "k", Model: "gemini-3.1-flash-tts-preview"}
 	body, _ := captureGeminiBody(t, cfg, audio.TTSOptions{
 		Params: map[string]any{
 			"temperature":      1.5,
@@ -85,7 +85,7 @@ func TestSynthesize_Params_AllFour(t *testing.T) {
 // TestSynthesize_Params_NilParams_NoExtraKeys verifies nil params produces no
 // extra keys in generationConfig beyond the mandatory ones.
 func TestSynthesize_Params_NilParams_NoExtraKeys(t *testing.T) {
-	cfg := gemini.Config{APIKey: "k"}
+	cfg := gemini.Config{APIKey: "k", Model: "gemini-3.1-flash-tts-preview"}
 	body, _ := captureGeminiBody(t, cfg, audio.TTSOptions{})
 	gc := assertGeminiGenerationConfig(t, body)
 

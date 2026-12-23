@@ -100,7 +100,7 @@ old clients see flat keys; new clients see the full params blob.
 
 ### Gemini Specifics
 
-- Models: `gemini-3.1-flash-tts-preview` (default), `gemini-2.5-flash-preview-tts`, `gemini-2.5-pro-preview-tts` (preview).
+- Models: `gemini-3.8-flash-tts` (default) and `gemini-3.8-flash-lite-tts` via the Interactions API; `gemini-3.1-flash-tts-preview`, `gemini-2.5-flash-preview-tts`, `gemini-2.5-pro-preview-tts` via `generateContent` until their shutdown (2027-01-30).
 - Multi-speaker: up to 2 simultaneous speakers, each with distinct voice + name annotation.
 - Audio tags: inline `<say-as>` / style directives via bracketed prompts.
 - Sentinel errors: `ErrInvalidVoice`, `ErrInvalidModel`, `ErrSpeakerLimit` → HTTP 422 with i18n message.

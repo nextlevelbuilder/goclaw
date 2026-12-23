@@ -646,7 +646,7 @@ type TtsGeminiConfig struct {
 	APIKey   string `json:"api_key,omitempty"`  // required; encrypted at rest
 	APIBase  string `json:"api_base,omitempty"` // custom endpoint (optional; SSRF-gated)
 	Voice    string `json:"voice,omitempty"`    // default "Kore"
-	Model    string `json:"model,omitempty"`    // default "gemini-2.5-flash-preview-tts"
+	Model    string `json:"model,omitempty"`    // default "gemini-3.8-flash-tts"
 	Speakers string `json:"speakers,omitempty"` // JSON-encoded []SpeakerVoice for multi-speaker mode
 }
 

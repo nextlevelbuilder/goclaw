@@ -321,9 +321,20 @@ For each `ParamSchema`, add:
 
 ### Models
 
-Gemini TTS uses preview models only (as of 2026-04):
+Served by the Interactions API (`POST /v1beta/interactions`):
 
-- `gemini-3.1-flash-tts-preview` (**default** — higher Elo, more stable)
+- `gemini-3.8-flash-tts` (**default**)
+- `gemini-3.8-flash-lite-tts`
+
+These models read the text verbatim, so no style prefix is added. Responses are
+already WAV and are passed through. Requests set `store: false`. Of the Gemini
+params only `seed` is sent: the API has no temperature or penalty fields. In
+multi-speaker mode, lines starting with a configured speaker name (`Joe: ...`)
+become separate turns.
+
+Legacy, served by `generateContent` until Google shuts them down (2027-01-30):
+
+- `gemini-3.1-flash-tts-preview`
 - `gemini-2.5-flash-preview-tts`
 - `gemini-2.5-pro-preview-tts`
 

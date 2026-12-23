@@ -13,8 +13,8 @@ func TestCapabilities_Voices(t *testing.T) {
 func TestCapabilities_Models(t *testing.T) {
 	p := NewProvider(Config{APIKey: "k"})
 	caps := p.Capabilities()
-	if len(caps.Models) != 3 {
-		t.Errorf("want 3 models, got %d", len(caps.Models))
+	if len(caps.Models) != 5 {
+		t.Errorf("want 5 models, got %d", len(caps.Models))
 	}
 }
 
