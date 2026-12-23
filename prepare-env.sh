@@ -16,7 +16,7 @@ gen_hex() { openssl rand -hex "$1" 2>/dev/null || head -c "$1" /dev/urandom | xx
 get_env_val() {
   local key="$1"
   if [ -f "$ENV_FILE" ]; then
-    grep -E "^${key}=" "$ENV_FILE" 2>/dev/null | tail -1 | cut -d'=' -f2-
+    (grep -E "^${key}=" "$ENV_FILE" 2>/dev/null || true) | tail -1 | cut -d'=' -f2-
   fi
 }
 
@@ -37,6 +37,9 @@ set_env_val() {
       fi
     fi
   else
+    if [ -s "$ENV_FILE" ] && [ -n "$(tail -c1 "$ENV_FILE")" ]; then
+      echo "" >> "$ENV_FILE"
+    fi
     echo "${key}=${val}" >> "$ENV_FILE"
   fi
 }
