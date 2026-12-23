@@ -180,6 +180,10 @@ type Message struct {
 	// Transient messages are runtime-only context for the next provider call.
 	// They must not be persisted to session history or serialized to providers.
 	Transient bool `json:"-"`
+
+	// CurrentTurn marks the user message that opened the current run, so history
+	// truncation never drops it. Runtime-only, like Transient.
+	CurrentTurn bool `json:"-"`
 }
 
 // ToolCall represents a tool invocation requested by the LLM.

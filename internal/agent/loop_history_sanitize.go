@@ -9,9 +9,13 @@ import (
 	"time"
 
 	"github.com/nextlevelbuilder/goclaw/internal/config"
+	"github.com/nextlevelbuilder/goclaw/internal/pipeline"
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
 	"github.com/nextlevelbuilder/goclaw/internal/safego"
 )
+
+// truncateSessionTimeout bounds the store calls of a truncation without summary.
+const truncateSessionTimeout = 30 * time.Second
 
 // limitHistoryTurns keeps only the last N user turns (and their associated
 // assistant/tool messages) from history. A "turn" = one user message plus
@@ -186,6 +190,7 @@ func sanitizeHistory(msgs []providers.Message) ([]providers.Message, int) {
 				if len(curr.MediaRefs) > 0 {
 					prev.MediaRefs = append(prev.MediaRefs, curr.MediaRefs...)
 				}
+				prev.CurrentTurn = prev.CurrentTurn || curr.CurrentTurn
 				dropped++
 			} else {
 				merged = append(merged, curr)
@@ -238,6 +243,15 @@ func (l *Loop) maybeSummarize(ctx context.Context, sessionKey string, midLoopCom
 	overheadEstimate := l.estimateOverhead(history, calibrationPT, calibrationMC)
 	adjustedLastPT := max(calibrationPT-overheadEstimate, 0)
 	tokenEstimate := EstimateTokensWithCalibration(history, adjustedLastPT, calibrationMC)
+	if midLoopCompacted {
+		// A run that reduced its history leaves calibration measured on the reduced
+		// request, which can badly undercount the full stored session. Trust a direct
+		// count when it is higher, and do not let that calibration shrink the overhead.
+		if stored := l.countHistoryTokens(history); stored > tokenEstimate {
+			tokenEstimate = stored
+			overheadEstimate = max(overheadEstimate, l.estimateOverhead(history, 0, 0))
+		}
+	}
 
 	// Resolve compaction threshold from config: token-only (no message count guard).
 	// Industry standard — Claude Code, Anthropic API, LangChain all use token-based thresholds.
@@ -378,45 +392,90 @@ func (l *Loop) maybeSummarize(ctx context.Context, sessionKey string, midLoopCom
 		summaryContent, _, err := l.summarizeCompactionUnits(sctx, units, inputCap, 1)
 		if err != nil {
 			slog.Warn("summarization failed", "session", sessionKey, "error", err)
+			if midLoopCompacted {
+				l.truncateSessionWithoutSummary(ctx, sessionKey, effectiveThreshold)
+			}
 			return
 		}
 		resp := &providers.ChatResponse{Content: summaryContent}
 
-		// Collect MediaRefs from messages about to be truncated (keep up to 30 most recent).
-		const maxPreservedMediaRefs = 30
-		var preservedRefs []providers.MediaRef
-		for i := len(toSummarize) - 1; i >= 0 && len(preservedRefs) < maxPreservedMediaRefs; i-- {
-			for _, ref := range toSummarize[i].MediaRefs {
-				preservedRefs = append(preservedRefs, ref)
-				if len(preservedRefs) >= maxPreservedMediaRefs {
-					break
-				}
-			}
-		}
-
 		l.sessions.SetSummary(sctx, sessionKey, SanitizeAssistantContent(resp.Content))
-		l.sessions.TruncateHistory(sctx, sessionKey, keepLast)
+		l.persistTruncatedHistory(sctx, sessionKey, toSummarize, keepLast)
+	}()
+}
 
-		// Inject preserved MediaRefs into the first kept message so they survive truncation.
-		if len(preservedRefs) > 0 {
-			kept := l.sessions.GetHistory(sctx, sessionKey)
-			if len(kept) > 0 {
-				kept[0].MediaRefs = append(preservedRefs, kept[0].MediaRefs...)
-				// Cap total refs on this message at maxPreservedMediaRefs.
-				if len(kept[0].MediaRefs) > maxPreservedMediaRefs {
-					kept[0].MediaRefs = kept[0].MediaRefs[:maxPreservedMediaRefs]
-				}
-				l.sessions.SetHistory(sctx, sessionKey, kept)
+// persistTruncatedHistory keeps the last keepLast session messages, carries over the
+// MediaRefs of the dropped ones, and records the compaction.
+func (l *Loop) persistTruncatedHistory(ctx context.Context, sessionKey string, dropped []providers.Message, keepLast int) {
+	// Collect MediaRefs from messages about to be truncated (keep up to 30 most recent).
+	const maxPreservedMediaRefs = 30
+	var preservedRefs []providers.MediaRef
+	for i := len(dropped) - 1; i >= 0 && len(preservedRefs) < maxPreservedMediaRefs; i-- {
+		for _, ref := range dropped[i].MediaRefs {
+			preservedRefs = append(preservedRefs, ref)
+			if len(preservedRefs) >= maxPreservedMediaRefs {
+				break
 			}
 		}
-		l.sessions.IncrementCompaction(sctx, sessionKey)
-		// Mirror SessionMetaKeyLastCompactionAt from the v3 prune/compact path
-		// so the legacy v2 post-turn summarizer also surfaces compaction cadence.
-		l.sessions.SetSessionMetadata(sctx, sessionKey, map[string]string{
-			SessionMetaKeyLastCompactionAt: time.Now().UTC().Format(time.RFC3339),
-		})
-		l.sessions.Save(sctx, sessionKey)
-	}()
+	}
+
+	l.sessions.TruncateHistory(ctx, sessionKey, keepLast)
+
+	// Inject preserved MediaRefs into the first kept message so they survive truncation.
+	if len(preservedRefs) > 0 {
+		kept := l.sessions.GetHistory(ctx, sessionKey)
+		if len(kept) > 0 {
+			kept[0].MediaRefs = append(preservedRefs, kept[0].MediaRefs...)
+			// Cap total refs on this message at maxPreservedMediaRefs.
+			if len(kept[0].MediaRefs) > maxPreservedMediaRefs {
+				kept[0].MediaRefs = kept[0].MediaRefs[:maxPreservedMediaRefs]
+			}
+			l.sessions.SetHistory(ctx, sessionKey, kept)
+		}
+	}
+	l.sessions.IncrementCompaction(ctx, sessionKey)
+	// Mirror SessionMetaKeyLastCompactionAt from the v3 prune/compact path
+	// so the legacy v2 post-turn summarizer also surfaces compaction cadence.
+	l.sessions.SetSessionMetadata(ctx, sessionKey, map[string]string{
+		SessionMetaKeyLastCompactionAt: time.Now().UTC().Format(time.RFC3339),
+	})
+	l.sessions.Save(ctx, sessionKey)
+}
+
+// truncateSessionWithoutSummary drops the oldest session messages until the history
+// fits maxTokens. It is the fallback for a failed summarization under context
+// pressure: without it the session stays oversized and every later run has to
+// reduce the same history again.
+func (l *Loop) truncateSessionWithoutSummary(ctx context.Context, sessionKey string, maxTokens int) {
+	// The summarization context may already have timed out, so use a fresh one.
+	tctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), truncateSessionTimeout)
+	defer cancel()
+
+	history := l.sessions.GetHistory(tctx, sessionKey)
+	dropped, err := pipeline.TruncateOldestMessages(history, func(kept []providers.Message) (bool, error) {
+		return l.countHistoryTokens(kept) <= maxTokens, nil
+	})
+	if err != nil {
+		slog.Warn("history truncation failed", "session", sessionKey, "error", err)
+		return
+	}
+	if dropped == 0 {
+		return
+	}
+	l.persistTruncatedHistory(tctx, sessionKey, history[:dropped], len(history)-dropped)
+	slog.Warn("history truncated without summary",
+		"session", sessionKey, "dropped_msgs", dropped, "kept_msgs", len(history)-dropped)
+}
+
+// countHistoryTokens counts messages without calibration, falling back to the
+// character-based estimate when no counter is available or it fails.
+func (l *Loop) countHistoryTokens(messages []providers.Message) int {
+	if l.budgetCounter != nil {
+		if tokens, err := l.budgetCounter.CountMessages(messages); err == nil {
+			return tokens
+		}
+	}
+	return EstimateHistoryTokens(messages)
 }
 
 func (l *Loop) logCompactionDecision(sessionKey, decision, skipReason string, tokenEstimate, threshold int, historyShare float64, lastPromptTokens, lastMessageCount, adjustedLastPromptTokens, overheadEstimate int, calibrationInvalid bool) {

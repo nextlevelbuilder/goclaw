@@ -163,7 +163,7 @@ func (s *ThinkStage) prepareFinalRequest(ctx context.Context, state *RunState, t
 	}
 
 	s.logFinalRequestGuard(state, estimate, "reduce", "initial")
-	steps := []string{"prune_history", "compact_history", "shrink_memory"}
+	steps := []string{"prune_history", "compact_history", "shrink_memory", "truncate_history"}
 	for _, step := range steps {
 		changed, err := s.reduceFinalRequestContext(ctx, state, estimate, step)
 		if err != nil {
@@ -197,6 +197,8 @@ func (s *ThinkStage) reduceFinalRequestContext(ctx context.Context, state *RunSt
 		return s.compactForFinalRequestBudget(ctx, state)
 	case "shrink_memory":
 		return s.shrinkMemoryForFinalRequestBudget(state), nil
+	case "truncate_history":
+		return s.truncateForFinalRequestBudget(state, estimate)
 	default:
 		return false, nil
 	}

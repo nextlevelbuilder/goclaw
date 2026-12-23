@@ -35,6 +35,11 @@ func (e *RequestBudgetExceededError) Error() string {
 // reduction (prune -> compact -> shrink) and rebuild before aborting.
 func (e *RequestBudgetExceededError) ContextBudgetExceeded() bool { return true }
 
+// ExcessTokens returns how many tokens the request was over the context window.
+func (e *RequestBudgetExceededError) ExcessTokens() int {
+	return e.InputTokens + e.OutputReserve - e.ContextWindow
+}
+
 // guardCompleteModelRequest is the mandatory final boundary check for EVERY
 // model request emitted by an agent loop. Call it only after all messages,
 // tools, retry instructions, model overrides and options have been finalized,

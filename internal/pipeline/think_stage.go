@@ -92,7 +92,7 @@ func (s *ThinkStage) Execute(ctx context.Context, state *RunState) error {
 			if state.Think.OverflowRetries >= maxBudgetReductionRetries {
 				return s.stopForContextBudget(ctx, state, fmt.Errorf("request %w after reduction: %w", ErrContextBudgetExceeded, err))
 			}
-			if s.reduceForBudgetExceeded(ctx, state) {
+			if s.reduceForBudgetExceeded(ctx, state, requestBudgetExcess(err)) {
 				// This LLM call produced no response, so LastResponse still holds
 				// the PRIOR iteration's response. Clear it before returning Continue
 				// so ToolStage/ObserveStage in this same iteration do not re-execute
@@ -401,8 +401,8 @@ func isContextOverflowErr(err error) bool {
 
 // maxBudgetReductionRetries bounds how many times a single iteration re-enters
 // reduction after the central request-budget guard rejects the built request.
-// Each retry runs one reduction step; three covers prune -> compact -> shrink.
-const maxBudgetReductionRetries = 3
+// Each retry runs one reduction step; four covers prune -> compact -> shrink -> truncate.
+const maxBudgetReductionRetries = 4
 
 // contextBudgetExceededError is satisfied by the agent loop's
 // RequestBudgetExceededError. Detected via interface so this package does not
@@ -422,6 +422,16 @@ func isRequestBudgetExceededErr(err error) bool {
 	return false
 }
 
+// requestBudgetExcess returns how many tokens the rejected request was over the
+// hard limit. Always at least 1, so a reduction aimed below it makes progress.
+func requestBudgetExcess(err error) int {
+	var sized interface{ ExcessTokens() int }
+	if errors.As(err, &sized) {
+		return max(sized.ExcessTokens(), 1)
+	}
+	return 1
+}
+
 // hasDeliverableOutput reports whether the run already produced non-text output
 // (media results, forwarded media, or a content suffix) that can carry the reply
 // without a text message. Mirrors v2 finalizeRun's hasDeliverableOutput.
@@ -435,11 +445,13 @@ func (s *ThinkStage) hasDeliverableOutput(state *RunState) bool {
 }
 
 // reduceForBudgetExceeded runs one pass of the reduction chain
-// (prune_history -> compact_history -> shrink_memory) against the current
-// state, stopping at the first step that changes anything. It increments
-// OverflowRetries so a stuck request eventually aborts. Returns true when some
-// reduction was applied and the iteration should retry.
-func (s *ThinkStage) reduceForBudgetExceeded(ctx context.Context, state *RunState) bool {
+// (prune_history -> compact_history -> shrink_memory -> truncate_history) against
+// the current state, stopping at the first step that changes anything. It
+// increments OverflowRetries so a stuck request eventually aborts. The last retry
+// truncates first, so repeated prunes or compactions cannot use up every attempt.
+// excessTokens is how far the rejected request was over the limit. Returns true
+// when some reduction was applied and the iteration should retry.
+func (s *ThinkStage) reduceForBudgetExceeded(ctx context.Context, state *RunState, excessTokens int) bool {
 	state.Think.OverflowRetries++
 
 	// Rebuild the estimate against current messages so pruning targets the
@@ -451,9 +463,18 @@ func (s *ThinkStage) reduceForBudgetExceeded(ctx context.Context, state *RunStat
 		return false
 	}
 
-	steps := []string{"prune_history", "compact_history", "shrink_memory"}
+	steps := []string{"prune_history", "compact_history", "shrink_memory", "truncate_history"}
+	if state.Think.OverflowRetries >= maxBudgetReductionRetries {
+		steps = []string{"truncate_history", "prune_history", "compact_history", "shrink_memory"}
+	}
 	for _, step := range steps {
-		changed, err := s.reduceFinalRequestContext(ctx, state, estimate, step)
+		target := estimate
+		if step == "truncate_history" {
+			// The estimate misses what CallLLM added after prepareFinalRequest, so
+			// it can look fine here. Drop at least the measured excess.
+			target.CompactTargetTokens = min(estimate.CompactTargetTokens, estimate.InputTokens-excessTokens)
+		}
+		changed, err := s.reduceFinalRequestContext(ctx, state, target, step)
 		if err != nil {
 			slog.Warn("request_budget.reduce_failed",
 				"run_id", state.RunID,

@@ -165,6 +165,9 @@ func (s *ContextStage) Execute(ctx context.Context, state *RunState) error {
 		state.Messages.SetHistory(updated)
 	}
 
+	// History now ends with this run's user message; later stages append to it.
+	state.Messages.MarkCurrentTurn()
+
 	// 8. Auto-inject L0 memory context into system prompt.
 	// V3RetrievalEnabled check removed — auto-inject runs whenever AutoInject is available.
 	// Phase 9: pass recent conversation context so vector search can resolve

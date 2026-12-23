@@ -1,6 +1,10 @@
 package pipeline
 
-import "github.com/nextlevelbuilder/goclaw/internal/providers"
+import (
+	"slices"
+
+	"github.com/nextlevelbuilder/goclaw/internal/providers"
+)
 
 // MessageBuffer wraps the message list with append/replace semantics.
 // Sequential pipeline guarantees only one stage writes at a time — no mutex needed.
@@ -35,6 +39,17 @@ func (mb *MessageBuffer) History() []providers.Message { return mb.history }
 
 // SetHistory replaces history (used when loading from session store).
 func (mb *MessageBuffer) SetHistory(msgs []providers.Message) { mb.history = msgs }
+
+// MarkCurrentTurn flags the last user message in history as the start of the current turn.
+func (mb *MessageBuffer) MarkCurrentTurn() {
+	for i := len(mb.history) - 1; i >= 0; i-- {
+		if mb.history[i].Role == "user" {
+			mb.history = slices.Clone(mb.history)
+			mb.history[i].CurrentTurn = true
+			return
+		}
+	}
+}
 
 // AppendPending adds a new message to the pending buffer.
 func (mb *MessageBuffer) AppendPending(msg providers.Message) {
