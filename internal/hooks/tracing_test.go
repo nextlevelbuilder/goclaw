@@ -7,6 +7,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -125,6 +126,40 @@ func TestEmitHookSpan_DurationAndStatus(t *testing.T) {
 	}
 	if errSpan.Error != "timeout" {
 		t.Errorf("err span error = %q, want %q", errSpan.Error, "timeout")
+	}
+}
+
+// TestEmitHookSpan_ErrorIsValidUTF8: the stored error is valid UTF-8 whether the
+// 200-byte cut splits a rune or the hook's stderr was not UTF-8 to begin with.
+func TestEmitHookSpan_ErrorIsValidUTF8(t *testing.T) {
+	prefix := "hook: command exited 1: "
+	cases := []struct {
+		name, errMsg, want string
+	}{
+		{"cut inside a rune", prefix + strings.Repeat("ế", 100), prefix + strings.Repeat("ế", 58)},
+		{"stderr is not UTF-8", prefix + "l\xf4i", prefix + "li"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c, cs := newRunningCollector(t)
+			ctx := tracing.WithCollector(context.Background(), c)
+			ctx = tracing.WithTraceID(ctx, uuid.New())
+
+			hooks.EmitHookSpan(ctx, hooks.EventPreToolUse, hooks.HandlerCommand,
+				hooks.HookConfig{}, time.Now(), hooks.DecisionError, 5, tc.errMsg, "", "")
+			c.Stop()
+
+			spans := cs.snapshot()
+			if len(spans) != 1 {
+				t.Fatalf("expected 1 span, got %d", len(spans))
+			}
+			if !utf8.ValidString(spans[0].Error) {
+				t.Errorf("span error is not valid UTF-8: %q", spans[0].Error)
+			}
+			if spans[0].Error != tc.want {
+				t.Errorf("span error = %q, want %q", spans[0].Error, tc.want)
+			}
+		})
 	}
 }
 

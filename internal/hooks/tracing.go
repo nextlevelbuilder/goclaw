@@ -3,6 +3,7 @@ package hooks
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -64,6 +65,9 @@ func EmitHookSpan(
 	if len(errorMsg) > 200 {
 		errorMsg = errorMsg[:200]
 	}
+	// The cut can split a multi-byte rune and command stderr can be any bytes;
+	// Postgres rejects the whole row on invalid UTF-8.
+	errorMsg = strings.ToValidUTF8(errorMsg, "")
 
 	metadata := map[string]any{
 		"decision":     string(decision),
