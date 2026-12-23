@@ -625,9 +625,10 @@ func parseMetadata(path string) *Metadata {
 	}
 }
 
-// normalizeLineEndings converts \r\n and bare \r to \n so frontmatter regex matches
-// files created on Windows or uploaded via ZIP with CRLF line endings.
+// normalizeLineEndings converts \r\n and bare \r to \n and drops a leading UTF-8 BOM
+// so frontmatter regex matches files created on Windows or uploaded via ZIP.
 func normalizeLineEndings(s string) string {
+	s = strings.TrimPrefix(s, "\ufeff")
 	s = strings.ReplaceAll(s, "\r\n", "\n")
 	s = strings.ReplaceAll(s, "\r", "\n")
 	return s
