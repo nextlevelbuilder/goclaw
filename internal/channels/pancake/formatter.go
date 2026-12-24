@@ -29,8 +29,7 @@ func FormatOutbound(content string, platform string) string {
 // Strips unsupported tags, keeps bold/italic/links.
 func formatForFacebook(content string) string {
 	// Convert markdown bold (**text** or __text__) to plain (FB Messenger uses plain text)
-	content = reBold.ReplaceAllString(content, "$1")
-	content = reItalic.ReplaceAllString(content, "$1")
+	content = stripEmphasis(content)
 	// Strip markdown code blocks and inline code
 	content = reCodeBlock.ReplaceAllString(content, "$1")
 	content = reInlineCode.ReplaceAllString(content, "$1")
@@ -55,14 +54,22 @@ func formatForWhatsApp(content string) string {
 
 // stripMarkdown removes common markdown formatting, returning plain text.
 func stripMarkdown(content string) string {
-	content = reBold.ReplaceAllString(content, "$1")
-	content = reItalic.ReplaceAllString(content, "$1")
+	content = stripEmphasis(content)
 	content = reCodeBlock.ReplaceAllString(content, "$1")
 	content = reInlineCode.ReplaceAllString(content, "$1")
 	content = reHeader.ReplaceAllString(content, "$1")
 	content = reLink.ReplaceAllString(content, "$1")
 	content = reImage.ReplaceAllString(content, "")
 	return strings.TrimSpace(content)
+}
+
+// stripEmphasis removes bold and italic markers. Underscores inside a word are
+// kept: they belong to links, file names and codes.
+func stripEmphasis(content string) string {
+	content = reDoubleBold.ReplaceAllString(content, "$1")
+	content = channels.ReplaceUnderscoreBold(content, "", "")
+	content = reItalic.ReplaceAllString(content, "$1")
+	return channels.ReplaceUnderscoreItalic(content, "", "")
 }
 
 // truncateRuneSafe truncates content to `limit` runes, avoiding multi-byte
@@ -85,9 +92,8 @@ func truncateRuneSafe(content string, limit int) string {
 
 // Compiled regexes for markdown stripping — package-level for efficiency.
 var (
-	reBold           = regexp.MustCompile(`(?:\*\*|__)(.+?)(?:\*\*|__)`)
 	reDoubleBold     = regexp.MustCompile(`\*\*(.+?)\*\*`)
-	reItalic         = regexp.MustCompile(`(?:\*|_)(.+?)(?:\*|_)`)
+	reItalic         = regexp.MustCompile(`\*(.+?)\*`)
 	reCodeBlock      = regexp.MustCompile("(?s)```(?:[a-z]*)?\n?(.+?)```")
 	reInlineCode     = regexp.MustCompile("`(.+?)`")
 	reHeader         = regexp.MustCompile(`(?m)^#{1,6}\s+(.+)$`)
