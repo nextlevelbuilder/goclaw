@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"reflect"
@@ -10,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/nextlevelbuilder/goclaw/internal/config"
+	"github.com/nextlevelbuilder/goclaw/internal/eventbus"
 	"github.com/nextlevelbuilder/goclaw/internal/pipeline"
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
 	"github.com/nextlevelbuilder/goclaw/internal/tokencount"
@@ -1052,6 +1054,180 @@ func TestPruneStage_ToolResult_TrimmedOnFirstIterationOnly(t *testing.T) {
 	}
 	if want := []int{1, 0, 0}; !reflect.DeepEqual(trimmed, want) {
 		t.Errorf("results trimmed per iteration = %v, want %v", trimmed, want)
+	}
+}
+
+// bundledCounter counts real tokens with the encoding built into the binary, so
+// the result does not depend on the model or on a downloaded encoding.
+type bundledCounter struct {
+	tokencount.TokenCounter
+	budget tokencount.BudgetCounter
+}
+
+func newBundledCounter() bundledCounter {
+	return bundledCounter{budget: tokencount.NewBudgetCounter()}
+}
+
+func (c bundledCounter) Count(_, text string) int {
+	n, err := c.budget.CountText(text)
+	if err != nil {
+		panic(err)
+	}
+	return n
+}
+
+// clearHistory holds one old exec result, at index 2, then 8 long media results.
+// Media results are never cleared, so they keep the history over the hard clear
+// ratio and over minPrunableToolChars.
+func clearHistory(result string) []providers.Message {
+	msgs := toolHistory("exec", result)[:3]
+	for i := range 8 {
+		id := fmt.Sprintf("m%d", i)
+		msgs = append(msgs,
+			providers.Message{Role: "assistant", ToolCalls: []providers.ToolCall{{ID: id, Name: "read_image"}}},
+			providers.Message{Role: "tool", ToolCallID: id, ToolName: "read_image", Content: strings.Repeat("a cat sits here ", 1000)})
+	}
+	return append(msgs, assistants("a", "b", "c")...)
+}
+
+func TestPruneContextMessages_HardClear_ClearedOnce(t *testing.T) {
+	for name, counter := range map[string]tokencount.TokenCounter{
+		"token counter": newBundledCounter(),
+		"no counter":    nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			first, stats := pruneWithStats(clearHistory(logLines(5000)), 18000, nil, counter)
+			if stats != (pipeline.PruneStats{ResultsTrimmed: 8, ResultsCleared: 1}) {
+				t.Fatalf("first pass: stats = %+v, want 8 trimmed and 1 cleared", stats)
+			}
+			if first[2].Content != defaultHardClearPlaceholder {
+				t.Fatalf("exec result = %q, want the placeholder", testTruncate(first[2].Content, 100))
+			}
+
+			msgs := first
+			for pass := 2; pass <= 4; pass++ {
+				msgs, stats = pruneWithStats(msgs, 18000, nil, counter)
+				if stats != (pipeline.PruneStats{}) {
+					t.Errorf("pass %d: stats = %+v, want no change", pass, stats)
+				}
+				if !reflect.DeepEqual(msgs, first) {
+					t.Errorf("pass %d changed the history", pass)
+				}
+			}
+		})
+	}
+}
+
+func TestPruneContextMessages_HardClear_ShortResultStays(t *testing.T) {
+	tokens := newBundledCounter()
+	const custom = "[This old tool result was removed to save space. Run the tool again if you need it.]"
+	tests := []struct {
+		name        string
+		placeholder string
+		content     string
+		wantTokens  int // ResultsCleared with a token counter
+		wantChars   int // ResultsCleared without one
+	}{
+		{"shorter than the default placeholder", "", "ok", 0, 0},
+		{"fewer characters but more tokens", "", "2026-12-24 10:13:38", 1, 0},
+		{"more characters but fewer tokens", "", strings.Repeat(" ", 40), 0, 1},
+		{"shorter than a custom placeholder", custom, "3 files changed", 0, 0},
+		{"is a custom placeholder", custom, custom, 0, 0},
+		{"longer than a custom placeholder", custom, strings.Repeat("3 files changed\n", 20), 1, 1},
+	}
+	for _, tt := range tests {
+		for _, c := range []struct {
+			name        string
+			counter     tokencount.TokenCounter
+			wantCleared int
+		}{
+			{"token counter", tokens, tt.wantTokens},
+			{"no counter", nil, tt.wantChars},
+		} {
+			t.Run(tt.name+"/"+c.name, func(t *testing.T) {
+				cfg := &config.ContextPruningConfig{HardClear: &config.ContextPruningHardClear{Placeholder: tt.placeholder}}
+				got, stats := pruneWithStats(clearHistory(tt.content), 18000, cfg, c.counter)
+				if stats.ResultsCleared != c.wantCleared {
+					t.Errorf("ResultsCleared = %d, want %d", stats.ResultsCleared, c.wantCleared)
+				}
+				want := tt.content
+				if c.wantCleared > 0 {
+					want = cmp.Or(tt.placeholder, defaultHardClearPlaceholder)
+				}
+				if got[2].Content != want {
+					t.Errorf("result = %q, want %q", got[2].Content, want)
+				}
+			})
+		}
+	}
+}
+
+type pruneEventBus struct {
+	eventbus.DomainEventBus
+	events int
+}
+
+func (b *pruneEventBus) Publish(eventbus.DomainEvent) { b.events++ }
+
+// A pass that clears nothing new must not restart the cache TTL, or the next
+// result that can be pruned has to wait for it.
+func TestPruneStage_HardClear_NothingNewKeepsCacheTTL(t *testing.T) {
+	loop := &Loop{tokenCounter: tokencount.NewTiktokenCounter(), model: "gpt-4o"}
+	bus := &pruneEventBus{}
+	var touched time.Time
+	touches := 0
+	deps := pipeline.PipelineDeps{
+		TokenCounter:  loop.tokenCounter,
+		EventBus:      bus,
+		Config:        pipeline.PipelineConfig{ContextWindow: 18000},
+		PruneMessages: loop.makePruneMessages(),
+		GetPruningConfig: func() *config.ContextPruningConfig {
+			return &config.ContextPruningConfig{Mode: "cache-ttl"}
+		},
+		GetProviderCaps: func() providers.ProviderCapabilities {
+			return providers.ProviderCapabilities{CacheControl: true}
+		},
+		GetCacheTouch: func(string) time.Time { return touched },
+		MarkCacheTouched: func(string) {
+			touched = time.Now()
+			touches++
+		},
+	}
+	state := &pipeline.RunState{
+		Input:    &pipeline.RunInput{SessionKey: "s"},
+		Model:    loop.model,
+		Messages: pipeline.NewMessageBuffer(providers.Message{Role: "system"}),
+	}
+	stage := pipeline.NewPruneStage(&deps, nil)
+	run := func(name string, wantEvents, wantTouches int) {
+		t.Helper()
+		if err := stage.Execute(context.Background(), state); err != nil {
+			t.Fatal(err)
+		}
+		if bus.events != wantEvents || touches != wantTouches {
+			t.Errorf("%s: %d events and %d cache touches so far, want %d and %d", name, bus.events, touches, wantEvents, wantTouches)
+		}
+		if state.Prune.HistoryTokens <= state.Prune.HistoryBudget*70/100 {
+			t.Fatalf("%s: history is %d tokens, under the soft threshold", name, state.Prune.HistoryTokens)
+		}
+	}
+
+	// The last user message keeps the history over the soft threshold.
+	state.Messages.SetHistory(append(clearHistory(logLines(5000)),
+		providers.Message{Role: "user", Content: strings.Repeat("some words ", 800)}))
+	run("first pass", 1, 1)
+
+	touched = time.Now().Add(-6 * time.Minute) // past the 5m default TTL
+	run("nothing new", 1, 1)
+
+	history := append(state.Messages.History(),
+		providers.Message{Role: "assistant", ToolCalls: []providers.ToolCall{{ID: "n1", Name: "exec"}}},
+		providers.Message{Role: "tool", ToolCallID: "n1", ToolName: "exec", Content: logLines(5000)})
+	newResult := len(history) - 1
+	state.Messages.SetHistory(append(history, assistants("d", "e", "f")...))
+	run("new old result", 2, 2)
+	if got := state.Messages.History()[newResult].Content; got != defaultHardClearPlaceholder {
+		t.Errorf("new old result = %q, want the placeholder", testTruncate(got, 100))
 	}
 }
 
