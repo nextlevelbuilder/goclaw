@@ -561,6 +561,42 @@ flowchart TD
 
 **Access request workflow:** Users request server access → admins approve/reject → on approval a grant is created transactionally.
 
+### Example: Persistent Cross-Session Memory (Claude-Mem)
+
+GoClaw can attach [Claude-Mem](https://github.com/thedotmack/claude-mem) as an opt-in MCP server for cross-session recall (`search` → `timeline` → `get_observations`) over either hosted Streamable HTTP with OAuth 2.1 PKCE + Dynamic Client Registration or a local `stdio` subprocess (no static API key required):
+
+- **Hosted `streamable-http` (OAuth 2.1 PKCE + DCR):** Register via `POST /v1/mcp/servers` (or the **MCP Servers** UI) with `"enabled": false` until OAuth sign-in and agent grants are configured:
+
+  ```json
+  {
+    "name": "claude-mem",
+    "display_name": "Claude-Mem",
+    "transport": "streamable-http",
+    "url": "https://cmem.ai/api/mcp",
+    "enabled": false,
+    "settings": {
+      "oauth": {
+        "auth_type": "oauth",
+        "use_dcr": true,
+        "grant_type": "pkce"
+      }
+    }
+  }
+  ```
+
+- **Local `stdio` (SQLite/FTS5, zero API key):** Because GoClaw's stdio validator (`internal/mcp/validation.go`) blocks remote `npx` package targets, install the pinned package locally (`npm install claude-mem@17.18.1`, or invoke `npx -y claude-mem@17.18.1 mcp` in clients that allow package runners) and register the local entrypoint path with `command: "node"`:
+
+  ```json
+  {
+    "name": "claude-mem-local",
+    "display_name": "Claude-Mem (Local)",
+    "transport": "stdio",
+    "command": "node",
+    "args": ["./node_modules/claude-mem/dist/npx-cli/index.js", "mcp"],
+    "enabled": false
+  }
+  ```
+
 ---
 
 ## 11. Team Tools
