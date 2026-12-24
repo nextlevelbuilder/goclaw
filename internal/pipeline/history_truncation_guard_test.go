@@ -44,7 +44,7 @@ func pad(name string, tokens int) string {
 	return name + strings.Repeat(".", tokens-len(name))
 }
 
-// Text-only history gives the tool-result pruner nothing to trim, so without the
+// These messages are too short to prune, so without the
 // summarizer truncation is the only step left.
 func TestPipeline_TextOnlyHistory_SummarizerDown_TruncatesAndAnswers(t *testing.T) {
 	t.Parallel()

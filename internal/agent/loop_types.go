@@ -149,7 +149,7 @@ type Loop struct {
 	// Compaction config (memory flush settings)
 	compactionCfg *config.CompactionConfig
 
-	// Context pruning config (trim old tool results in-memory)
+	// Context pruning config (trim old tool results and long text in-memory)
 	contextPruningCfg *config.ContextPruningConfig
 
 	// tokenCounter is retained for legacy compaction/pruning estimates.
@@ -350,7 +350,7 @@ type LoopConfig struct {
 	// Compaction config
 	CompactionCfg *config.CompactionConfig
 
-	// Context pruning (trim old tool results to save context window)
+	// Context pruning (trim old tool results and long text to save context window)
 	ContextPruningCfg *config.ContextPruningConfig
 
 	// Sandbox info (injected into system prompt)

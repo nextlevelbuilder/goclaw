@@ -126,7 +126,7 @@
   "agents.compaction.timeoutSeconds": "Thời gian chờ (giây)",
   "agents.compaction.timeoutSecondsTip": "Thời gian tối đa chờ nén ngữ cảnh trước khi giữ nguyên lịch sử cũ.",
   "agents.pruning.title": "Cắt bớt ngữ cảnh",
-  "agents.pruning.desc": "Cắt bỏ kết quả công cụ cũ để giải phóng không gian ngữ cảnh",
+  "agents.pruning.desc": "Cắt bỏ kết quả công cụ cũ và tin nhắn dài để giải phóng không gian ngữ cảnh",
   "agents.pruning.mode": "Chế độ",
   "agents.pruning.keepLastAssistants": "Giữ trợ lý cuối",
   "agents.pruning.keepLastAssistantsTip": "Số lượt trợ lý gần nhất luôn được giữ lại trong quá trình cắt bớt.",

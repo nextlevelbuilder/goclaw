@@ -66,8 +66,9 @@ Finalize (runs once, uses background context if cancelled)
 
 **PruneStage** (pruning enabled by default; disable with `contextPruning.mode: "off"`)
 - Count history with the same `BudgetCounter` as ThinkStage's request guard
-- If >= 30%, run soft trim pass (keep first/last 3000 chars, replace middle with "...")
-- If >= 50%, run hard clear pass (replace with placeholder)
+- If >= 30%, soft trim old long tool results (keep first/last 3000 chars, replace middle with "...")
+- If still >= 30%, soft trim old long user and assistant text the same way
+- If >= 50%, run hard clear pass on tool results (replace with placeholder)
 - Run sanitizeHistory to fix broken tool_use/tool_result pairs after prune
 - Trigger memory flush (synchronous) if compaction threshold exceeded
 - Never stops the run: if compaction cannot bring history under budget, ThinkStage's request guard decides
@@ -431,7 +432,7 @@ Repairs tool message pairing that may have been broken by truncation or compacti
 
 ## 6. Context Pruning
 
-Context pruning reduces oversized tool results using a 2-pass algorithm. **It is enabled by default** (an unset `contextPruning.mode` prunes like `"cache-ttl"`, without the prompt-cache TTL gate); set `contextPruning.mode: "off"` to disable it with zero overhead. Owned by PruneStage in the agent pipeline.
+Context pruning shortens old oversized messages using a 2-pass algorithm. Tool results are trimmed first; user and assistant text is trimmed only when that is not enough, and is never cleared. **It is enabled by default** (an unset `contextPruning.mode` prunes like `"cache-ttl"`, without the prompt-cache TTL gate); set `contextPruning.mode: "off"` to disable it with zero overhead. Owned by PruneStage in the agent pipeline.
 
 ```mermaid
 flowchart TD
@@ -442,13 +443,22 @@ flowchart TD
     CHECK -->|Yes| PASS1
 
     PASS1["Pass 1: Soft Trim<br/>For each eligible tool result > 6000 chars:<br/>Keep first 3000 chars + last 3000 chars<br/>Replace middle with '...'"]
-    PASS1 --> CHECK2{"Ratio >= hardClearRatio 0.5?"}
+    PASS1 --> CHECKT{"Ratio still >= softTrimRatio 0.3?"}
+    CHECKT -->|No| DONE
+    CHECKT -->|Yes| PASS1T
+
+    PASS1T["Pass 1, text: Soft Trim<br/>Same limits for each eligible user or assistant message<br/>Skipped when it would not get shorter"]
+    PASS1T --> CHECK2{"Ratio >= hardClearRatio 0.5?"}
     CHECK2 -->|No| DONE
     CHECK2 -->|Yes| PASS2
 
     PASS2["Pass 2: Hard Clear<br/>Replace entire tool result content<br/>with '[Old tool result content cleared]'<br/>Stop when ratio drops below threshold"]
     PASS2 --> DONE
 ```
+
+When the last 500 characters of a trimmed message mention an error, result or summary, the soft trim keeps the same total but favors the end: the first 30% and last 70%, which is 1,800 and 4,200 characters by default.
+
+Pruning changes only the in-memory history of the run. If mid-loop compaction still runs afterwards, it summarizes the trimmed messages.
 
 ### Configuration
 
@@ -468,7 +478,7 @@ agents: {
 |-----------|---------|-------------|
 | `mode` | `""` (enabled) | `""` or `"cache-ttl"` = enabled; `"off"` = disabled |
 | `keepLastAssistants` | 3 | Number of recent assistant messages protected from pruning |
-| `softTrimRatio` | 0.3 | Token ratio threshold to trigger Pass 1 |
+| `softTrimRatio` | 0.3 | Token ratio threshold to trigger Pass 1, checked again before trimming text |
 | `hardClearRatio` | 0.5 | Token ratio threshold to trigger Pass 2 |
 | `minPrunableToolChars` | 50,000 | Minimum tool result length eligible for hard clear |
 
@@ -478,7 +488,15 @@ The following messages are never pruned:
 
 - System messages
 - The last N assistant messages (default: 3)
-- The first user message in the conversation
+- The first user message in the request (the summary, when there is one)
+
+User and assistant text also stays whole when it is:
+
+- Part of the current turn (the current user message and everything after it)
+- A summary of earlier conversation
+- An assistant message with raw provider content, such as Anthropic thinking blocks
+
+Nothing is pruned while the history has fewer than `keepLastAssistants` assistant messages.
 
 ---
 

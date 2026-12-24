@@ -822,7 +822,7 @@
     },
     "contextPruning": {
       "title": "上下文裁剪",
-      "description": "裁剪旧工具结果以节省上下文窗口",
+      "description": "裁剪旧工具结果和长消息以节省上下文窗口",
       "mode": "模式",
       "keepLastAssistants": "保留最后助手数",
       "softTrimRatio": "软裁剪比例 (0-1)",
@@ -836,7 +836,7 @@
       "enabled": "已启用",
       "placeholderText": "占位符文本",
       "cacheTtl": "缓存 TTL",
-      "descriptionSimple": "自动裁剪旧工具结果以防止上下文溢出。设置模式为 'cache-ttl' 以启用。",
+      "descriptionSimple": "自动裁剪旧工具结果和长消息以防止上下文溢出。设置模式为 'cache-ttl' 以启用。",
       "advanced": "高级"
     },
     "sandbox": {

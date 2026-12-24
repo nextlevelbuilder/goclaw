@@ -128,7 +128,7 @@ func (l *Loop) compactMessagesInPlace(ctx context.Context, messages []providers.
 
 	summary := providers.Message{
 		Role:      "user",
-		Content:   "[Summary of earlier conversation]\n" + summaryContent,
+		Content:   earlierSummaryPrefix + "\n" + summaryContent,
 		MediaRefs: preservedRefs,
 		// The summary stands in for the current user message when it covers it.
 		CurrentTurn: slices.ContainsFunc(toSummarize, func(m providers.Message) bool { return m.CurrentTurn }),

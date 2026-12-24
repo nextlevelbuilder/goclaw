@@ -346,11 +346,11 @@ type MemoryFlushConfig struct {
 	SystemPrompt        string `json:"systemPrompt,omitempty"`        // system prompt for flush turn
 }
 
-// ContextPruningConfig configures in-memory context pruning of old tool results.
+// ContextPruningConfig configures in-memory context pruning of old tool results and long text.
 // Matches TS openclaw/src/agents/pi-hooks/context-pruning/settings.ts.
 //
-// Mode "" (default) or "cache-ttl" → prune eligible tool results when ratio exceeds
-// softTrimRatio; only an explicit "cache-ttl" is gated by the provider prompt-cache TTL (see PruneStage).
+// Mode "" (default) or "cache-ttl" → prune eligible messages when ratio exceeds
+// softTrimRatio (tool results first, then user/assistant text if still over it); only an explicit "cache-ttl" is gated by the provider prompt-cache TTL (see PruneStage).
 // Mode "off" → pruning disabled, zero overhead.
 type ContextPruningConfig struct {
 	Mode                 string                   `json:"mode,omitempty"`                 // "" (default cache-ttl), "off", "cache-ttl"
@@ -363,14 +363,14 @@ type ContextPruningConfig struct {
 	HardClear            *ContextPruningHardClear `json:"hardClear,omitempty"`
 }
 
-// ContextPruningSoftTrim configures how long tool results are trimmed.
+// ContextPruningSoftTrim configures how long tool results and user/assistant messages are trimmed.
 type ContextPruningSoftTrim struct {
-	MaxChars  int `json:"maxChars,omitempty"`  // tool results longer than this get trimmed (default 4000)
-	HeadChars int `json:"headChars,omitempty"` // keep first N chars (default 1500)
-	TailChars int `json:"tailChars,omitempty"` // keep last N chars (default 1500)
+	MaxChars  int `json:"maxChars,omitempty"`  // messages longer than this get trimmed (default 6000)
+	HeadChars int `json:"headChars,omitempty"` // keep first N chars (default 3000)
+	TailChars int `json:"tailChars,omitempty"` // keep last N chars (default 3000)
 }
 
-// ContextPruningHardClear configures replacement of old tool results.
+// ContextPruningHardClear configures replacement of old tool results. Text is never cleared.
 type ContextPruningHardClear struct {
 	Enabled     *bool  `json:"enabled,omitempty"`     // default true
 	Placeholder string `json:"placeholder,omitempty"` // replacement text (default "[Old tool result content cleared]")

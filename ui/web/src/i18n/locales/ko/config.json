@@ -126,7 +126,7 @@
   "agents.compaction.maxHistoryShare": "최대 기록 비율 (0-1)",
   "agents.compaction.maxHistoryShareTip": "대화 기록이 차지할 수 있는 컨텍스트 창의 비율입니다.",
   "agents.pruning.title": "컨텍스트 정리",
-  "agents.pruning.desc": "컨텍스트 공간 확보를 위해 오래된 도구 결과 제거",
+  "agents.pruning.desc": "컨텍스트 공간 확보를 위해 오래된 도구 결과와 긴 메시지 축소",
   "agents.pruning.mode": "모드",
   "agents.pruning.keepLastAssistants": "마지막 어시스턴트 유지",
   "agents.pruning.keepLastAssistantsTip": "정리 중 항상 보존할 최근 어시스턴트 턴 수입니다.",

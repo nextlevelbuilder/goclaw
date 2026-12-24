@@ -18,7 +18,7 @@ import (
 //
 // fits must be monotonic: if it accepts a suffix, it accepts every shorter one.
 func TruncateOldestMessages(msgs []providers.Message, fits func(kept []providers.Message) (bool, error)) (int, error) {
-	turn := currentTurnStart(msgs)
+	turn := CurrentTurnStart(msgs)
 	if turn <= 0 {
 		return 0, nil
 	}
@@ -50,9 +50,9 @@ func TruncateOldestMessages(msgs []providers.Message, fits func(kept []providers
 	return cuts[n], nil
 }
 
-// currentTurnStart returns the index of the message that opened the current turn,
+// CurrentTurnStart returns the index of the message that opened the current turn,
 // falling back to the last user message. Returns -1 when there is no user message.
-func currentTurnStart(msgs []providers.Message) int {
+func CurrentTurnStart(msgs []providers.Message) int {
 	lastUser := -1
 	for i := len(msgs) - 1; i >= 0; i-- {
 		if msgs[i].CurrentTurn {

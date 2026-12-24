@@ -795,8 +795,8 @@
     },
     "contextPruning": {
       "title": "컨텍스트 정리",
-      "description": "컨텍스트 창 절약을 위해 오래된 도구 결과 제거",
-      "descriptionSimple": "컨텍스트 오버플로를 방지하기 위해 오래된 도구 결과를 자동으로 제거합니다. 기본적으로 활성화됩니다.",
+      "description": "컨텍스트 창 절약을 위해 오래된 도구 결과와 긴 메시지 축소",
+      "descriptionSimple": "컨텍스트 오버플로를 방지하기 위해 오래된 도구 결과와 긴 메시지를 자동으로 줄입니다. 기본적으로 활성화됩니다.",
       "mode": "모드",
       "keepLastAssistants": "마지막 어시스턴트 유지",
       "softTrimRatio": "소프트 트림 비율 (0-1)",

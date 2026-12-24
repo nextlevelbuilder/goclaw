@@ -23,13 +23,13 @@ export function ContextPruningSection({ enabled, value, onToggle, onChange }: Co
   return (
     <ConfigSection
       title={t(`${s}.title`)}
-      description={t(`${s}.descriptionSimple`, "Automatically trims old tool results to prevent context overflow. Enabled by default.")}
+      description={t(`${s}.descriptionSimple`, "Automatically trims old tool results and long messages to prevent context overflow. Enabled by default.")}
       enabled={enabled}
       onToggle={onToggle}
     >
       {/* Primary setting */}
       <div className="max-w-xs space-y-2">
-        <InfoLabel tip="Number of recent assistant turns whose tool results are always kept intact, never pruned.">{t(`${s}.keepLastAssistants`)}</InfoLabel>
+        <InfoLabel tip="Number of recent assistant messages that are never pruned, along with everything after them.">{t(`${s}.keepLastAssistants`)}</InfoLabel>
         <Input
           type="number"
           placeholder={String(d.keepLastAssistants)}
@@ -92,7 +92,7 @@ export function ContextPruningSection({ enabled, value, onToggle, onChange }: Co
           {/* Soft Trim chars */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div className="space-y-2">
-              <InfoLabel tip="Tool results longer than this will be soft-trimmed, keeping only head and tail portions.">{t(`${s}.maxChars`)}</InfoLabel>
+              <InfoLabel tip="Old tool results and messages longer than this will be soft-trimmed, keeping only head and tail portions.">{t(`${s}.maxChars`)}</InfoLabel>
               <Input
                 type="number"
                 placeholder={String(d.softTrim.maxChars)}
@@ -103,7 +103,7 @@ export function ContextPruningSection({ enabled, value, onToggle, onChange }: Co
               />
             </div>
             <div className="space-y-2">
-              <InfoLabel tip="Number of characters to keep from the beginning of a trimmed tool result.">{t(`${s}.headChars`)}</InfoLabel>
+              <InfoLabel tip="Number of characters to keep from the beginning of a trimmed tool result or message.">{t(`${s}.headChars`)}</InfoLabel>
               <Input
                 type="number"
                 placeholder={String(d.softTrim.headChars)}
@@ -114,7 +114,7 @@ export function ContextPruningSection({ enabled, value, onToggle, onChange }: Co
               />
             </div>
             <div className="space-y-2">
-              <InfoLabel tip="Number of characters to keep from the end of a trimmed tool result.">{t(`${s}.tailChars`)}</InfoLabel>
+              <InfoLabel tip="Number of characters to keep from the end of a trimmed tool result or message.">{t(`${s}.tailChars`)}</InfoLabel>
               <Input
                 type="number"
                 placeholder={String(d.softTrim.tailChars)}

@@ -20,8 +20,8 @@ var ErrNotCompacted = errors.New("history not compacted")
 // PruneStats holds counts from a single pruneContextMessages invocation.
 // Populated by the pruning function; read by PruneStage for event emission.
 type PruneStats struct {
-	ResultsTrimmed int  // Pass 1: soft-trimmed count
-	ResultsCleared int  // Pass 2: hard-cleared count
+	ResultsTrimmed int  // soft-trimmed messages: tool results plus user/assistant text
+	ResultsCleared int  // hard-cleared tool results
 	Compacted      bool // LLM compaction ran this cycle
 }
 

@@ -389,7 +389,7 @@
     },
     "contextPruning": {
       "title": "Context Pruning",
-      "description": "Trim old tool results to save context window",
+      "description": "Trim old tool results and long messages to save context window",
       "mode": "Mode",
       "keepLastAssistants": "Keep Last Assistants",
       "softTrimRatio": "Soft Trim Ratio (0-1)",
