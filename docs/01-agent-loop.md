@@ -442,12 +442,12 @@ flowchart TD
     CHECK -->|No| DONE[No pruning needed]
     CHECK -->|Yes| PASS1
 
-    PASS1["Pass 1: Soft Trim<br/>For each eligible tool result > 6000 chars:<br/>Keep first 3000 chars + last 3000 chars<br/>Replace middle with '...'"]
+    PASS1["Pass 1: Soft Trim<br/>For each eligible tool result > 6000 chars:<br/>Keep first 3000 chars + last 3000 chars<br/>Replace middle with '...'<br/>Skipped when already trimmed or when it would not get shorter"]
     PASS1 --> CHECKT{"Ratio still >= softTrimRatio 0.3?"}
     CHECKT -->|No| DONE
     CHECKT -->|Yes| PASS1T
 
-    PASS1T["Pass 1, text: Soft Trim<br/>Same limits for each eligible user or assistant message<br/>Skipped when it would not get shorter"]
+    PASS1T["Pass 1, text: Soft Trim<br/>Same limits for each eligible user or assistant message<br/>Skipped when already trimmed or when it would not get shorter"]
     PASS1T --> CHECK2{"Ratio >= hardClearRatio 0.5?"}
     CHECK2 -->|No| DONE
     CHECK2 -->|Yes| PASS2
