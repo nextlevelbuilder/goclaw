@@ -266,14 +266,8 @@ func pruneContextMessages(msgs []providers.Message, contextWindowTokens int, cfg
 			trimThreshold = mediaSoftTrimMaxTokens
 		}
 
-		if msgTokens <= trimThreshold {
+		if msgTokens <= trimThreshold || isTrimmed(msg.Content, toolResultTrimMarker) {
 			continue
-		}
-
-		// Lazy copy
-		if result == nil {
-			result = make([]providers.Message, len(msgs))
-			copy(result, msgs)
 		}
 
 		headChars := settings.softTrimHeadChars
@@ -282,7 +276,17 @@ func pruneContextMessages(msgs []providers.Message, contextWindowTokens int, cfg
 			headChars = mediaSoftTrimHeadChars
 			tailChars = mediaSoftTrimTailChars
 		}
-		trimmed := keepHeadAndTail(msg.Content, headChars, tailChars, "Tool result")
+		trimmed := keepHeadAndTail(msg.Content, headChars, tailChars, toolResultTrimMarker)
+		saved := msgTokens - est.estimateTokens(trimmed)
+		if saved <= 0 {
+			continue // head + tail already cover (almost) the whole result
+		}
+
+		// Lazy copy
+		if result == nil {
+			result = make([]providers.Message, len(msgs))
+			copy(result, msgs)
+		}
 
 		result[idx] = providers.Message{
 			Role:       msg.Role,
@@ -293,7 +297,7 @@ func pruneContextMessages(msgs []providers.Message, contextWindowTokens int, cfg
 			// may already be out of the request window.
 			ToolName: msg.ToolName,
 		}
-		totalTokens += est.estimateTokens(trimmed) - msgTokens
+		totalTokens -= saved
 		if stats != nil {
 			stats.ResultsTrimmed++
 		}
@@ -372,7 +376,11 @@ const (
 	earlierSummaryPrefix  = "[Summary of earlier conversation]"
 )
 
-const textTrimMarker = "Message"
+// What the trim notice says was trimmed.
+const (
+	toolResultTrimMarker = "Tool result"
+	textTrimMarker       = "Message"
+)
 
 // trimOldText soft-trims long user and assistant text in msgs[firstUser:cutoff].
 // It returns a new slice when something was trimmed, how many messages were
@@ -417,21 +425,22 @@ func isTrimmableText(msg providers.Message) bool {
 	case "user":
 		return !strings.HasPrefix(msg.Content, previousSummaryPrefix) &&
 			!strings.HasPrefix(msg.Content, earlierSummaryPrefix) &&
-			!isTrimmedText(msg.Content)
+			!isTrimmed(msg.Content, textTrimMarker)
 	case "assistant":
-		return len(msg.RawAssistantContent) == 0 && !isTrimmedText(msg.Content)
+		return len(msg.RawAssistantContent) == 0 && !isTrimmed(msg.Content, textTrimMarker)
 	default:
 		return false
 	}
 }
 
-// isTrimmedText reports whether content already ends with the text trim notice.
+// isTrimmed reports whether content already ends with the trim notice for what.
 // Pruning runs every iteration on the same history, and a trimmed message can
-// still be over the limit because of the notice itself.
-func isTrimmedText(content string) bool {
+// still be over the limit: the limit can be in tokens while head and tail are in
+// chars, and the notice adds a little more.
+func isTrimmed(content, what string) bool {
 	const maxNoticeBytes = 200
-	i := strings.LastIndex(content, "\n\n["+textTrimMarker+" trimmed: kept first ")
-	return i >= 0 && len(content)-i <= maxNoticeBytes
+	i := strings.LastIndex(content, "\n\n["+what+" trimmed: kept first ")
+	return i >= 0 && len(content)-i <= maxNoticeBytes && strings.HasSuffix(content, " chars.]")
 }
 
 // keepHeadAndTail drops the middle of content and appends a notice naming what

@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -784,6 +785,7 @@ func TestPruneContextMessages_Text_Limits(t *testing.T) {
 		{"multibyte at the limit", strings.Repeat("ệ", 10000), 2500, highMax, nil, 0},
 		{"multibyte over the limit", strings.Repeat("ệ", 9000), 1500, nil, nil, 1},
 		{"quotes a trim notice before more text", "a\n\n[Message trimmed: kept first 3000 chars and last 3000 chars of 20000 chars.]" + strings.Repeat("x", 9000), 1500, nil, nil, 1},
+		{"quotes a trim notice just before the end", strings.Repeat("x", 9000) + "\n\n[Message trimmed: kept first 3000 chars and last 3000 chars of 20000 chars.]\nok", 1500, nil, nil, 1},
 		// Over the limit in tokens, but shorter than head + tail in chars.
 		{"dense text with a token counter", strings.Repeat("ệ中", 2500), 1500, nil, tokencount.NewTiktokenCounter(), 0},
 	}
@@ -909,6 +911,147 @@ func TestPruneStage_TextOnlyHistory_FitsWithoutCompaction(t *testing.T) {
 	}
 	if n := state.Messages.HistoryLen(); n != 9 {
 		t.Errorf("history has %d messages, want all 9", n)
+	}
+}
+
+// ─── Tool results over repeated passes ────────────────────────────────────
+
+// logLines returns n chars of log output, which needs far more tokens per char
+// than plain English.
+func logLines(n int) string {
+	var b strings.Builder
+	for i := 0; b.Len() < n; i++ {
+		fmt.Fprintf(&b, "2026-01-02T03:%02d:%02dZ INFO req=%08x path=/api/v1/items/%d status=200 ms=%d\n",
+			i%60, (i*7)%60, i*2654435, i, i%97)
+	}
+	return b.String()[:n]
+}
+
+// toolHistory holds one old result of the named tool, at index 2.
+func toolHistory(tool, result string) []providers.Message {
+	return append([]providers.Message{
+		{Role: "user", Content: "q"},
+		{Role: "assistant", ToolCalls: []providers.ToolCall{{ID: "c1", Name: tool}}},
+		{Role: "tool", ToolCallID: "c1", ToolName: tool, Content: result},
+	}, assistants("a", "b", "c")...)
+}
+
+func TestPruneContextMessages_ToolResult_TrimmedOnce(t *testing.T) {
+	tests := []struct {
+		name    string
+		tool    string
+		counter tokencount.TokenCounter
+		notice  string
+	}{
+		{"token counter", "exec", tokencount.NewTiktokenCounter(), "kept first 3000 chars and last 3000 chars of 20000 chars."},
+		{"no counter", "exec", nil, "kept first 3000 chars and last 3000 chars of 20000 chars."},
+		{"media with token counter", "read_image", tokencount.NewTiktokenCounter(), "kept first 4000 chars and last 4000 chars of 20000 chars."},
+		{"media without counter", "read_image", nil, "kept first 4000 chars and last 4000 chars of 20000 chars."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			first, stats := pruneWithStats(toolHistory(tt.tool, logLines(20000)), 1000, nil, tt.counter)
+			if stats != (pipeline.PruneStats{ResultsTrimmed: 1}) {
+				t.Fatalf("first pass: stats = %+v, want 1 trimmed", stats)
+			}
+			if !strings.HasSuffix(first[2].Content, "\n\n[Tool result trimmed: "+tt.notice+"]") {
+				t.Errorf("wrong notice: %q", takeTail(first[2].Content, 100))
+			}
+
+			msgs := first
+			for pass := 2; pass <= 4; pass++ {
+				msgs, stats = pruneWithStats(msgs, 1000, nil, tt.counter)
+				if stats != (pipeline.PruneStats{}) {
+					t.Errorf("pass %d: stats = %+v, want no change", pass, stats)
+				}
+				assertUnchanged(t, msgs, first, 2)
+			}
+		})
+	}
+}
+
+func TestPruneContextMessages_ToolResult_Limits(t *testing.T) {
+	const notice = "\n\n[Tool result trimmed: kept first 3000 chars and last 3000 chars of 20000 chars.]"
+	counter := tokencount.NewTiktokenCounter()
+	tests := []struct {
+		name    string
+		content string
+		counter tokencount.TokenCounter
+		trimmed int
+	}{
+		// Over the limit in tokens, but shorter than head + tail in chars.
+		{"dense log lines", logLines(5000), counter, 0},
+		{"dense Vietnamese and Chinese", takeHead(strings.Repeat("Trời đẹp, đi dạo. 今天天气很好。", 200), 5000), counter, 0},
+		{"the notice would make it longer", strings.Repeat("x", 6001), nil, 0},
+		{"over the limit", strings.Repeat("x", 6200), nil, 1},
+		{"quotes a trim notice before more output", "a" + notice + strings.Repeat("x", 9000), nil, 1},
+		{"quotes a trim notice just before the end", strings.Repeat("x", 9000) + notice + "\nok", nil, 1},
+		{"ends with a trim notice", strings.Repeat("x", 9000) + notice, nil, 0},
+		{"ends with the notice for text", strings.Repeat("x", 9000) + strings.Replace(notice, "Tool result", "Message", 1), nil, 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			msgs := toolHistory("exec", tt.content)
+			got, stats := pruneWithStats(msgs, 1500, nil, tt.counter)
+			if stats != (pipeline.PruneStats{ResultsTrimmed: tt.trimmed}) {
+				t.Errorf("stats = %+v, want %d trimmed", stats, tt.trimmed)
+			}
+			if msgs[2].Content != tt.content {
+				t.Error("input message was modified")
+			}
+			if tt.trimmed == 0 {
+				assertUnchanged(t, got, msgs, 2)
+			} else if estimateMessageChars(got[2]) >= estimateMessageChars(msgs[2]) {
+				t.Error("trimmed result is not shorter")
+			}
+		})
+	}
+}
+
+func TestPruneContextMessages_ToolResult_TrimmedCanStillBeCleared(t *testing.T) {
+	trimmed, _ := pruneWithStats(toolHistory("exec", logLines(20000)), 1000, nil, nil)
+
+	cfg := &config.ContextPruningConfig{MinPrunableToolChars: 100}
+	got, stats := pruneWithStats(trimmed, 1000, cfg, nil)
+	if stats != (pipeline.PruneStats{ResultsCleared: 1}) {
+		t.Errorf("stats = %+v, want 1 cleared and nothing trimmed", stats)
+	}
+	if got[2].Content != defaultHardClearPlaceholder {
+		t.Error("trimmed tool result was not cleared")
+	}
+}
+
+func TestPruneStage_ToolResult_TrimmedOnFirstIterationOnly(t *testing.T) {
+	loop := &Loop{tokenCounter: tokencount.NewTiktokenCounter(), model: "gpt-4o"}
+	prune := loop.makePruneMessages()
+	var trimmed []int
+	deps := pipeline.PipelineDeps{
+		TokenCounter: loop.tokenCounter,
+		Config:       pipeline.PipelineConfig{ContextWindow: 18000},
+		PruneMessages: func(msgs []providers.Message, budget int) ([]providers.Message, pipeline.PruneStats) {
+			got, stats := prune(msgs, budget)
+			trimmed = append(trimmed, stats.ResultsTrimmed)
+			return got, stats
+		},
+	}
+	state := &pipeline.RunState{
+		Input:    &pipeline.RunInput{SessionKey: "s"},
+		Model:    loop.model,
+		Messages: pipeline.NewMessageBuffer(providers.Message{Role: "system"}),
+	}
+	// The current message alone keeps the history over the 70% soft threshold.
+	state.Messages.SetHistory(append(toolHistory("exec", logLines(20000)),
+		providers.Message{Role: "user", Content: strings.Repeat("some words ", 6500)}))
+	state.Messages.MarkCurrentTurn()
+
+	stage := pipeline.NewPruneStage(&deps, nil)
+	for range 3 {
+		if err := stage.Execute(context.Background(), state); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if want := []int{1, 0, 0}; !reflect.DeepEqual(trimmed, want) {
+		t.Errorf("results trimmed per iteration = %v, want %v", trimmed, want)
 	}
 }
 
