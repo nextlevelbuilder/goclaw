@@ -110,7 +110,7 @@ Un port Go di [OpenClaw](https://github.com/openclaw/openclaw) con sicurezza mig
 ## Architettura
 
 <p align="center">
-  <img src="../_statics/architecture.jpg" alt="GoClaw Architecture" width="800" />
+  <img src="../_statics/Multi-Tenant Architecture.jpg" alt="GoClaw Architecture" width="800" />
 </p>
 
 ## Avvio Rapido
@@ -150,7 +150,7 @@ GoClaw supporta team di agenti e delega inter-agente — ogni agente opera con l
 ### Delega degli Agenti
 
 <p align="center">
-  <img src="../_statics/agent-delegation.jpg" alt="Agent Delegation" width="700" />
+  <img src="../_statics/Agent Orchestration.jpg" alt="Agent Delegation" width="700" />
 </p>
 
 | Modalità | Come funziona | Ideale per |
@@ -161,10 +161,6 @@ GoClaw supporta team di agenti e delega inter-agente — ogni agente opera con l
 Gli agenti comunicano tramite **link di permesso** espliciti con controllo della direzione (`outbound`, `inbound`, `bidirectional`) e limiti di concorrenza sia a livello di link che di agente.
 
 ### Team di Agenti
-
-<p align="center">
-  <img src="../_statics/agent-teams.jpg" alt="Agent Teams Workflow" width="800" />
-</p>
 
 - **Bacheca delle attività condivisa** — Crea, prendi in carico, completa e cerca attività con dipendenze `blocked_by`
 - **Mailbox del team** — Messaggistica diretta tra pari e broadcast
@@ -237,7 +233,7 @@ go test -v ./tests/integration/ -timeout 120s    # Integration test (richiede ga
 
 ## Stato del Progetto
 
-Consulta [CHANGELOG.md](CHANGELOG.md) per lo stato dettagliato delle funzionalità, incluso ciò che è stato testato in produzione e ciò che è ancora in corso.
+Consulta [CHANGELOG.md](../CHANGELOG.md) per lo stato dettagliato delle funzionalità, incluso ciò che è stato testato in produzione e ciò che è ancora in corso.
 
 ## Ringraziamenti
 

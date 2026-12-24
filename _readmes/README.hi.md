@@ -110,7 +110,7 @@ Single binary. Production-tested. Agents that orchestrate for you.
 ## आर्किटेक्चर
 
 <p align="center">
-  <img src="../_statics/architecture.jpg" alt="GoClaw Architecture" width="800" />
+  <img src="../_statics/Multi-Tenant Architecture.jpg" alt="GoClaw Architecture" width="800" />
 </p>
 
 ## त्वरित प्रारंभ
@@ -150,7 +150,7 @@ GoClaw एजेंट टीमों और इंटर-एजेंट ड�
 ### एजेंट डेलीगेशन
 
 <p align="center">
-  <img src="../_statics/agent-delegation.jpg" alt="Agent Delegation" width="700" />
+  <img src="../_statics/Agent Orchestration.jpg" alt="Agent Delegation" width="700" />
 </p>
 
 | मोड | यह कैसे काम करता है | किसके लिए सबसे अच्छा |
@@ -161,10 +161,6 @@ GoClaw एजेंट टीमों और इंटर-एजेंट ड�
 एजेंट स्पष्ट **परमिशन लिंक** के माध्यम से संवाद करते हैं, जिसमें दिशा नियंत्रण (`outbound`, `inbound`, `bidirectional`) और प्रति-लिंक तथा प्रति-एजेंट दोनों स्तरों पर कंकरेंसी सीमाएँ होती हैं।
 
 ### एजेंट टीमें
-
-<p align="center">
-  <img src="../_statics/agent-teams.jpg" alt="Agent Teams Workflow" width="800" />
-</p>
 
 - **साझा टास्क बोर्ड** — `blocked_by` निर्भरताओं के साथ टास्क बनाएं, क्लेम करें, पूरा करें, खोजें
 - **टीम मेलबॉक्स** — सीधे पीयर-टू-पीयर मैसेजिंग और ब्रॉडकास्ट
@@ -237,7 +233,7 @@ go test -v ./tests/integration/ -timeout 120s    # Integration tests (requires r
 
 ## प्रोजेक्ट स्थिति
 
-विस्तृत फीचर स्थिति के लिए [CHANGELOG.md](CHANGELOG.md) देखें, जिसमें शामिल है कि प्रोडक्शन में क्या परीक्षण किया गया है और क्या अभी भी प्रगति में है।
+विस्तृत फीचर स्थिति के लिए [CHANGELOG.md](../CHANGELOG.md) देखें, जिसमें शामिल है कि प्रोडक्शन में क्या परीक्षण किया गया है और क्या अभी भी प्रगति में है।
 
 ## आभार
 

@@ -90,7 +90,7 @@ Single binary. Production-tested. Agents that orchestrate for you.
 ## สถาปัตยกรรม
 
 <p align="center">
-  <img src="../_statics/architecture.jpg" alt="GoClaw Architecture" width="800" />
+  <img src="../_statics/Multi-Tenant Architecture.jpg" alt="GoClaw Architecture" width="800" />
 </p>
 
 ## เริ่มต้นอย่างรวดเร็ว
@@ -130,7 +130,7 @@ GoClaw รองรับ agent teams และการส่งต่องา
 ### การส่งต่องานระหว่าง Agent
 
 <p align="center">
-  <img src="../_statics/agent-delegation.jpg" alt="Agent Delegation" width="700" />
+  <img src="../_statics/Agent Orchestration.jpg" alt="Agent Delegation" width="700" />
 </p>
 
 | โหมด | วิธีทำงาน | เหมาะสำหรับ |
@@ -141,10 +141,6 @@ GoClaw รองรับ agent teams และการส่งต่องา
 Agent สื่อสารผ่าน **permission links** แบบชัดเจนพร้อมการควบคุมทิศทาง (`outbound`, `inbound`, `bidirectional`) และการจำกัด concurrency ทั้งในระดับต่อ link และต่อ agent
 
 ### Agent Teams
-
-<p align="center">
-  <img src="../_statics/agent-teams.jpg" alt="Agent Teams Workflow" width="800" />
-</p>
 
 - **Shared task board** — สร้าง, รับ, เสร็จสิ้น, ค้นหา task พร้อมการพึ่งพา `blocked_by`
 - **Team mailbox** — การส่งข้อความแบบ peer-to-peer และการ broadcast
@@ -217,7 +213,7 @@ go test -v ./tests/integration/ -timeout 120s    # Integration tests (ต้อ�
 
 ## สถานะโครงการ
 
-ดู [CHANGELOG.md](CHANGELOG.md) สำหรับสถานะฟีเจอร์โดยละเอียด รวมถึงสิ่งที่ได้รับการทดสอบใน production แล้วและสิ่งที่ยังอยู่ระหว่างดำเนินการ
+ดู [CHANGELOG.md](../CHANGELOG.md) สำหรับสถานะฟีเจอร์โดยละเอียด รวมถึงสิ่งที่ได้รับการทดสอบใน production แล้วและสิ่งที่ยังอยู่ระหว่างดำเนินการ
 
 ## ขอบคุณ
 

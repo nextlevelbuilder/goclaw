@@ -110,7 +110,7 @@ Go port projektu [OpenClaw](https://github.com/openclaw/openclaw) s vylepšeným
 ## Architektura
 
 <p align="center">
-  <img src="../_statics/architecture.jpg" alt="GoClaw Architecture" width="800" />
+  <img src="../_statics/Multi-Tenant Architecture.jpg" alt="GoClaw Architecture" width="800" />
 </p>
 
 ## Rychlý start
@@ -150,7 +150,7 @@ GoClaw podporuje týmy agentů a delegování mezi agenty — každý agent bě�
 ### Delegování agentů
 
 <p align="center">
-  <img src="../_statics/agent-delegation.jpg" alt="Agent Delegation" width="700" />
+  <img src="../_statics/Agent Orchestration.jpg" alt="Agent Delegation" width="700" />
 </p>
 
 | Režim | Jak funguje | Nejvhodnejší pro |
@@ -161,10 +161,6 @@ GoClaw podporuje týmy agentů a delegování mezi agenty — každý agent bě�
 Agenti komunikují prostřednictvím explicitních **odkazů oprávnění** s řízením směru (`outbound`, `inbound`, `bidirectional`) a limity souběžnosti na úrovni odkazu i agenta.
 
 ### Týmy agentů
-
-<p align="center">
-  <img src="../_statics/agent-teams.jpg" alt="Agent Teams Workflow" width="800" />
-</p>
 
 - **Sdílená nástěnka úkolů** — Vytváření, přiřazování, dokončování a vyhledávání úkolů se závislostmi `blocked_by`
 - **Týmová schránka** — Přímé zprávy mezi peer agenty a broadcasty
@@ -237,7 +233,7 @@ go test -v ./tests/integration/ -timeout 120s    # Integrační testy (vyžaduje
 
 ## Stav projektu
 
-Podrobný stav funkcí včetně toho, co bylo otestováno v produkci a co je stále ve vývoji, viz [CHANGELOG.md](CHANGELOG.md).
+Podrobný stav funkcí včetně toho, co bylo otestováno v produkci a co je stále ve vývoji, viz [CHANGELOG.md](../CHANGELOG.md).
 
 ## Poděkování
 

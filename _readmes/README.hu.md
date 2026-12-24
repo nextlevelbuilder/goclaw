@@ -110,7 +110,7 @@ Az [OpenClaw](https://github.com/openclaw/openclaw) Go portja, fokozott biztons�
 ## Architektúra
 
 <p align="center">
-  <img src="../_statics/architecture.jpg" alt="GoClaw Architecture" width="800" />
+  <img src="../_statics/Multi-Tenant Architecture.jpg" alt="GoClaw Architecture" width="800" />
 </p>
 
 ## Gyors kezdés
@@ -150,7 +150,7 @@ A GoClaw támogatja az ügynökcsapatokat és az ügynökök közötti delegál�
 ### Ügynök delegálás
 
 <p align="center">
-  <img src="../_statics/agent-delegation.jpg" alt="Agent Delegation" width="700" />
+  <img src="../_statics/Agent Orchestration.jpg" alt="Agent Delegation" width="700" />
 </p>
 
 | Mód | Működése | Legjobb felhasználás |
@@ -161,10 +161,6 @@ A GoClaw támogatja az ügynökcsapatokat és az ügynökök közötti delegál�
 Az ügynökök explicit **jogosultsági kapcsolatokon** keresztül kommunikálnak, irányvezérléssel (`outbound`, `inbound`, `bidirectional`) és párhuzamossági korlátokkal mind kapcsolatonként, mind ügynökönként.
 
 ### Ügynökcsapatok
-
-<p align="center">
-  <img src="../_statics/agent-teams.jpg" alt="Agent Teams Workflow" width="800" />
-</p>
 
 - **Megosztott feladattábla** — Feladatok létrehozása, igénylése, befejezése, keresése `blocked_by` függőségekkel
 - **Csapat postaláda** — Közvetlen társak közötti üzenetküldés és körüzenet
@@ -237,7 +233,7 @@ go test -v ./tests/integration/ -timeout 120s    # Integrációs tesztek (futó 
 
 ## Projekt állapota
 
-Részletes funkció-állapotért, beleértve azt, hogy mi lett tesztelve éles környezetben és mi van még folyamatban, lásd a [CHANGELOG.md](CHANGELOG.md) fájlt.
+Részletes funkció-állapotért, beleértve azt, hogy mi lett tesztelve éles környezetben és mi van még folyamatban, lásd a [CHANGELOG.md](../CHANGELOG.md) fájlt.
 
 ## Köszönetnyilvánítás
 

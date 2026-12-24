@@ -110,7 +110,7 @@ Isang Go port ng [OpenClaw](https://github.com/openclaw/openclaw) na may pinahus
 ## Arkitektura
 
 <p align="center">
-  <img src="../_statics/architecture.jpg" alt="GoClaw Architecture" width="800" />
+  <img src="../_statics/Multi-Tenant Architecture.jpg" alt="GoClaw Architecture" width="800" />
 </p>
 
 ## Mabilis na Simula
@@ -150,7 +150,7 @@ Sinusuportahan ng GoClaw ang mga agent team at inter-agent delegation — ang ba
 ### Delegasyon ng Agent
 
 <p align="center">
-  <img src="../_statics/agent-delegation.jpg" alt="Agent Delegation" width="700" />
+  <img src="../_statics/Agent Orchestration.jpg" alt="Agent Delegation" width="700" />
 </p>
 
 | Mode | Paano gumagana | Pinakamainam para sa |
@@ -161,10 +161,6 @@ Sinusuportahan ng GoClaw ang mga agent team at inter-agent delegation — ang ba
 Ang mga agent ay nakikipag-ugnayan sa pamamagitan ng malinaw na **mga link ng pahintulot** na may kontrol sa direksyon (`outbound`, `inbound`, `bidirectional`) at mga limitasyon sa concurrency sa antas ng bawat link at bawat agent.
 
 ### Mga Agent Team
-
-<p align="center">
-  <img src="../_statics/agent-teams.jpg" alt="Agent Teams Workflow" width="800" />
-</p>
 
 - **Pinagsamang task board** — Lumikha, mag-claim, kumpletuhin, at maghanap ng mga gawain na may mga dependency na `blocked_by`
 - **Mailbox ng team** — Direktang peer-to-peer na pagmemensahe at mga broadcast
@@ -237,7 +233,7 @@ go test -v ./tests/integration/ -timeout 120s    # Mga integration test (nangang
 
 ## Katayuan ng Proyekto
 
-Tingnan ang [CHANGELOG.md](CHANGELOG.md) para sa detalyadong katayuan ng mga tampok kasama ang kung ano na ang nasubok sa produksyon at kung ano pa ang isinasagawa.
+Tingnan ang [CHANGELOG.md](../CHANGELOG.md) para sa detalyadong katayuan ng mga tampok kasama ang kung ano na ang nasubok sa produksyon at kung ano pa ang isinasagawa.
 
 ## Mga Pagkilala
 

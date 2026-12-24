@@ -110,7 +110,7 @@ Single binary. Production-tested. Agents that orchestrate for you.
 ## আর্কিটেকচার
 
 <p align="center">
-  <img src="../_statics/architecture.jpg" alt="GoClaw Architecture" width="800" />
+  <img src="../_statics/Multi-Tenant Architecture.jpg" alt="GoClaw Architecture" width="800" />
 </p>
 
 ## দ্রুত শুরু
@@ -150,7 +150,7 @@ GoClaw এজেন্ট টিম এবং ইন্টার-এজেন্
 ### এজেন্ট ডেলিগেশন
 
 <p align="center">
-  <img src="../_statics/agent-delegation.jpg" alt="Agent Delegation" width="700" />
+  <img src="../_statics/Agent Orchestration.jpg" alt="Agent Delegation" width="700" />
 </p>
 
 | মোড | কীভাবে কাজ করে | কোন ক্ষেত্রে সেরা |
@@ -161,10 +161,6 @@ GoClaw এজেন্ট টিম এবং ইন্টার-এজেন্
 এজেন্টরা দিকনির্দেশ নিয়ন্ত্রণ (`outbound`, `inbound`, `bidirectional`) এবং প্রতি-লিংক ও প্রতি-এজেন্ট স্তরে কনকারেন্সি সীমা সহ স্পষ্ট **অনুমতি লিংক**-এর মাধ্যমে যোগাযোগ করে।
 
 ### এজেন্ট টিম
-
-<p align="center">
-  <img src="../_statics/agent-teams.jpg" alt="Agent Teams Workflow" width="800" />
-</p>
 
 - **শেয়ারড টাস্ক বোর্ড** — `blocked_by` ডিপেন্ডেন্সি সহ টাস্ক তৈরি, দাবি, সম্পন্ন ও অনুসন্ধান করুন
 - **টিম মেলবক্স** — ডাইরেক্ট পিয়ার-টু-পিয়ার মেসেজিং এবং ব্রডকাস্ট
@@ -237,7 +233,7 @@ go test -v ./tests/integration/ -timeout 120s    # Integration tests (requires r
 
 ## প্রকল্পের অবস্থা
 
-বিস্তারিত ফিচার স্ট্যাটাসের জন্য [CHANGELOG.md](CHANGELOG.md) দেখুন — প্রোডাকশনে কী পরীক্ষিত হয়েছে এবং কী এখনও চলমান তা সহ।
+বিস্তারিত ফিচার স্ট্যাটাসের জন্য [CHANGELOG.md](../CHANGELOG.md) দেখুন — প্রোডাকশনে কী পরীক্ষিত হয়েছে এবং কী এখনও চলমান তা সহ।
 
 ## কৃতজ্ঞতা
 

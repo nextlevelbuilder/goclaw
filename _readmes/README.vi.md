@@ -88,7 +88,7 @@ Phiên bản Go của [OpenClaw](https://github.com/openclaw/openclaw) với b�
 ## Kiến Trúc
 
 <p align="center">
-  <img src="../_statics/architecture.jpg" alt="GoClaw Architecture" width="800" />
+  <img src="../_statics/Multi-Tenant Architecture.jpg" alt="GoClaw Architecture" width="800" />
 </p>
 
 ## Bắt Đầu Nhanh
@@ -128,7 +128,7 @@ GoClaw hỗ trợ nhóm agent và ủy quyền giữa các agent — mỗi agent
 ### Ủy Quyền Giữa Các Agent
 
 <p align="center">
-  <img src="../_statics/agent-delegation.jpg" alt="Agent Delegation" width="700" />
+  <img src="../_statics/Agent Orchestration.jpg" alt="Agent Delegation" width="700" />
 </p>
 
 | Chế độ | Cách hoạt động | Phù hợp cho |
@@ -139,10 +139,6 @@ GoClaw hỗ trợ nhóm agent và ủy quyền giữa các agent — mỗi agent
 Các agent giao tiếp qua **permission link** với kiểm soát chiều (`outbound`, `inbound`, `bidirectional`) và giới hạn đồng thời ở cả cấp liên kết và cấp agent.
 
 ### Nhóm Agent
-
-<p align="center">
-  <img src="../_statics/agent-teams.jpg" alt="Agent Teams Workflow" width="800" />
-</p>
 
 - **Bảng nhiệm vụ dùng chung** — Tạo, nhận, hoàn thành, tìm kiếm nhiệm vụ với phụ thuộc `blocked_by`
 - **Hộp thư nhóm** — Nhắn tin trực tiếp ngang hàng và thông báo chung
@@ -215,7 +211,7 @@ go test -v ./tests/integration/ -timeout 120s    # Kiểm thử tích hợp (yê
 
 ## Trạng Thái Dự Án
 
-Xem [CHANGELOG.md](CHANGELOG.md) để biết chi tiết trạng thái tính năng — những gì đã được kiểm thử trong môi trường production và những gì vẫn đang phát triển.
+Xem [CHANGELOG.md](../CHANGELOG.md) để biết chi tiết trạng thái tính năng — những gì đã được kiểm thử trong môi trường production và những gì vẫn đang phát triển.
 
 ## Lời Cảm Ơn
 

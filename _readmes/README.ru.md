@@ -88,7 +88,7 @@ Go-порт проекта [OpenClaw](https://github.com/openclaw/openclaw) с �
 ## Архитектура
 
 <p align="center">
-  <img src="../_statics/architecture.jpg" alt="GoClaw Architecture" width="800" />
+  <img src="../_statics/Multi-Tenant Architecture.jpg" alt="GoClaw Architecture" width="800" />
 </p>
 
 ## Быстрый старт
@@ -128,7 +128,7 @@ GoClaw поддерживает команды агентов и межаген�
 ### Делегация агентов
 
 <p align="center">
-  <img src="../_statics/agent-delegation.jpg" alt="Agent Delegation" width="700" />
+  <img src="../_statics/Agent Orchestration.jpg" alt="Agent Delegation" width="700" />
 </p>
 
 | Режим | Принцип работы | Лучше всего подходит для |
@@ -139,10 +139,6 @@ GoClaw поддерживает команды агентов и межаген�
 Агенты общаются через явные **ссылки-разрешения** с управлением направлением (`outbound`, `inbound`, `bidirectional`) и ограничениями параллелизма как на уровне ссылки, так и на уровне агента.
 
 ### Команды агентов
-
-<p align="center">
-  <img src="../_statics/agent-teams.jpg" alt="Agent Teams Workflow" width="800" />
-</p>
 
 - **Общая доска задач** — Создание, принятие, завершение, поиск задач с зависимостями `blocked_by`
 - **Командный почтовый ящик** — Прямой обмен сообщениями между участниками и широковещательная рассылка
@@ -215,7 +211,7 @@ go test -v ./tests/integration/ -timeout 120s    # Интеграционные 
 
 ## Статус проекта
 
-Подробный статус функций, включая то, что протестировано в продакшене и что ещё в разработке, см. в [CHANGELOG.md](CHANGELOG.md).
+Подробный статус функций, включая то, что протестировано в продакшене и что ещё в разработке, см. в [CHANGELOG.md](../CHANGELOG.md).
 
 ## Благодарности
 

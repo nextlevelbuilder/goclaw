@@ -110,7 +110,7 @@ Single binary. Production-tested. Agents that orchestrate for you.
 ## Mimari
 
 <p align="center">
-  <img src="../_statics/architecture.jpg" alt="GoClaw Architecture" width="800" />
+  <img src="../_statics/Multi-Tenant Architecture.jpg" alt="GoClaw Architecture" width="800" />
 </p>
 
 ## Hızlı Başlangıç
@@ -150,7 +150,7 @@ GoClaw, ajan ekiplerini ve ajanlar arası devri destekler — her ajan kendi kim
 ### Ajan Devri
 
 <p align="center">
-  <img src="../_statics/agent-delegation.jpg" alt="Agent Delegation" width="700" />
+  <img src="../_statics/Agent Orchestration.jpg" alt="Agent Delegation" width="700" />
 </p>
 
 | Mod | Nasıl çalışır | En iyi kullanım |
@@ -161,10 +161,6 @@ GoClaw, ajan ekiplerini ve ajanlar arası devri destekler — her ajan kendi kim
 Ajanlar, yön kontrolü (`outbound`, `inbound`, `bidirectional`) ve hem bağlantı başına hem de ajan başına eşzamanlılık sınırlarıyla açık **izin bağlantıları** üzerinden iletişim kurar.
 
 ### Ajan Ekipleri
-
-<p align="center">
-  <img src="../_statics/agent-teams.jpg" alt="Agent Teams Workflow" width="800" />
-</p>
 
 - **Paylaşılan görev panosu** — `blocked_by` bağımlılıklarıyla görev oluşturma, talep etme, tamamlama ve arama
 - **Ekip posta kutusu** — Doğrudan eşler arası mesajlaşma ve yayınlar
@@ -237,7 +233,7 @@ go test -v ./tests/integration/ -timeout 120s    # Entegrasyon testleri (çalı�
 
 ## Proje Durumu
 
-Üretimde test edilenler ve hâlâ devam edenler dahil ayrıntılı özellik durumu için [CHANGELOG.md](CHANGELOG.md) dosyasına bakın.
+Üretimde test edilenler ve hâlâ devam edenler dahil ayrıntılı özellik durumu için [CHANGELOG.md](../CHANGELOG.md) dosyasına bakın.
 
 ## Teşekkürler
 
