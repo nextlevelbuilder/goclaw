@@ -337,6 +337,7 @@ func pruneContextMessages(msgs []providers.Message, contextWindowTokens int, cfg
 
 	// Pass 2: Hard clear — replace entire tool results with placeholder.
 	output = slices.Clone(output)
+	placeholderTokens := est.estimateTokens(settings.hardClearPlaceholder)
 
 	for _, idx := range prunableIndexes {
 		if ratio < settings.hardClearRatio {
@@ -352,6 +353,9 @@ func pruneContextMessages(msgs []providers.Message, contextWindowTokens int, cfg
 		}
 
 		beforeTokens := est.estimateTokens(msg.Content)
+		if beforeTokens <= placeholderTokens {
+			continue // already cleared, or too short to save anything
+		}
 
 		output[idx] = providers.Message{
 			Role:       msg.Role,
@@ -359,8 +363,7 @@ func pruneContextMessages(msgs []providers.Message, contextWindowTokens int, cfg
 			ToolCallID: msg.ToolCallID,
 			ToolName:   msg.ToolName,
 		}
-		afterTokens := est.estimateTokens(settings.hardClearPlaceholder)
-		totalTokens += afterTokens - beforeTokens
+		totalTokens += placeholderTokens - beforeTokens
 		ratio = float64(totalTokens) / float64(tokenWindow)
 		if stats != nil {
 			stats.ResultsCleared++

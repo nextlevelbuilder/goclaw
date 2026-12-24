@@ -452,7 +452,7 @@ flowchart TD
     CHECK2 -->|No| DONE
     CHECK2 -->|Yes| PASS2
 
-    PASS2["Pass 2: Hard Clear<br/>Replace entire tool result content<br/>with '[Old tool result content cleared]'<br/>Stop when ratio drops below threshold"]
+    PASS2["Pass 2: Hard Clear<br/>Replace entire tool result content<br/>with '[Old tool result content cleared]'<br/>Skipped when it would not get shorter<br/>Stop when ratio drops below threshold"]
     PASS2 --> DONE
 ```
 
