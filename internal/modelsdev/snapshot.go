@@ -28,7 +28,7 @@ const (
 	// by another version is ignored instead of misread.
 	snapshotVersion = 1
 	// maxCatalogBytes bounds a (decompressed) catalog; the real one is ~7 MB.
-	maxCatalogBytes = 64 << 20
+	maxCatalogBytes = 16 << 20
 
 	statusDeprecated = "deprecated"
 	typeChat         = "chat"

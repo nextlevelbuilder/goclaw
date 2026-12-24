@@ -179,7 +179,7 @@ The catalog is embedded in the binary, refreshed hourly in the background, and c
 | `model_catalog.url` | `GOCLAW_MODEL_CATALOG_URL` | Use a mirror of `https://models.dev/api.json` |
 | `model_catalog.disable_fetch` | `GOCLAW_MODEL_CATALOG_DISABLE_FETCH` | Never contact the catalog URL (air-gapped installs) |
 
-Run `make models-snapshot` before a release to update the embedded copy.
+Run `make models-snapshot` before a release to update the embedded copy (`internal/modelsdev/snapshot.json.gz`). It is derived from models.dev, which is [MIT licensed](https://github.com/sst/models.dev/blob/dev/LICENSE) (Copyright (c) 2025 models.dev).
 
 ---
 

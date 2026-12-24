@@ -39,10 +39,10 @@ const testModelsDevCatalog = `{
     "xai/grok-4.7": {"id": "xai/grok-4.7", "name": "Grok 4.7", "release_date": "2026-10-01"}}}
 }`
 
-func testModelCatalog(t *testing.T) *modelsdev.Catalog {
+func testModelCatalog(t *testing.T, doc string) *modelsdev.Catalog {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(testModelsDevCatalog))
+		_, _ = w.Write([]byte(doc))
 	}))
 	defer srv.Close()
 	catalog := modelsdev.New(modelsdev.Options{URL: srv.URL})
@@ -54,6 +54,11 @@ func testModelCatalog(t *testing.T) *modelsdev.Catalog {
 
 func listCatalogModels(t *testing.T, provider *store.LLMProviderData) (*httptest.ResponseRecorder, ProviderModelsResponse) {
 	t.Helper()
+	return listModelsWithCatalog(t, testModelsDevCatalog, provider)
+}
+
+func listModelsWithCatalog(t *testing.T, catalogDoc string, provider *store.LLMProviderData) (*httptest.ResponseRecorder, ProviderModelsResponse) {
+	t.Helper()
 	token := setupProvidersAdminToken(t)
 	provider.BaseModel = store.BaseModel{ID: uuid.New()}
 	provider.Name = "test"
@@ -63,7 +68,7 @@ func listCatalogModels(t *testing.T, provider *store.LLMProviderData) (*httptest
 		t.Fatalf("CreateProvider() error = %v", err)
 	}
 	handler := NewProvidersHandler(providerStore, newMockSecretsStore(), nil, "")
-	handler.SetModelCatalog(testModelCatalog(t))
+	handler.SetModelCatalog(testModelCatalog(t, catalogDoc))
 	mux := http.NewServeMux()
 	handler.RegisterRoutes(mux)
 	result, code := ollamaModelsRequest(t, mux, provider.ID, token)
@@ -78,15 +83,20 @@ func modelIDs(models []ModelInfo) []string {
 	return ids
 }
 
-func TestListProviderModelsFromCatalog(t *testing.T) {
-	// An official endpoint is answered from the catalog. The default transport
-	// is replaced so that any attempt to go live fails the test.
+// forbidLiveRequests replaces the default client so that any attempt to ask a
+// provider directly fails the test.
+func forbidLiveRequests(t *testing.T) {
+	t.Helper()
 	original := http.DefaultClient
 	http.DefaultClient = &http.Client{Transport: geminiModelsTransport(func(r *http.Request) (*http.Response, error) {
 		t.Errorf("unexpected live request to %s", r.URL.Host)
 		return nil, http.ErrHandlerTimeout
 	})}
 	t.Cleanup(func() { http.DefaultClient = original })
+}
+
+func TestListProviderModelsFromCatalog(t *testing.T) {
+	forbidLiveRequests(t)
 
 	for _, tt := range []struct {
 		name, providerType, apiBase string
@@ -151,6 +161,23 @@ func TestListProviderModelsCustomBaseAsksEndpointFirst(t *testing.T) {
 				t.Fatalf("models = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+// A Vertex "API key" is a service-account JSON. It must not be sent to an
+// OpenAI-style endpoint even when the catalog (e.g. a trimmed mirror) has no
+// Vertex models to answer with.
+func TestListProviderModelsVertexNeverSendsCredentials(t *testing.T) {
+	forbidLiveRequests(t)
+
+	const catalogWithoutVertex = `{"openai": {"models": {"gpt-6-sol": {"id": "gpt-6-sol"}}}}`
+	for _, apiBase := range []string{"", "https://vertex-proxy.test/v1"} {
+		w, result := listModelsWithCatalog(t, catalogWithoutVertex, &store.LLMProviderData{
+			ProviderType: store.ProviderVertex, APIBase: apiBase, APIKey: `{"type":"service_account"}`,
+		})
+		if w.Code != http.StatusOK || len(result.Models) != 0 {
+			t.Errorf("base %q: status = %d, models = %v, want 200 and none", apiBase, w.Code, modelIDs(result.Models))
+		}
 	}
 }
 

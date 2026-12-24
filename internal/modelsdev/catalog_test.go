@@ -1,6 +1,7 @@
 package modelsdev
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -53,6 +54,14 @@ func TestParseCatalogSkipsBadEntriesAndSorts(t *testing.T) {
 		if _, err := ParseCatalog(strings.NewReader(doc)); err == nil {
 			t.Errorf("ParseCatalog(%s) succeeded, want error", doc)
 		}
+	}
+}
+
+func TestParseCatalogBoundsSize(t *testing.T) {
+	const doc = `{"a": {"models": {"m": {"id": "m"}}}}`
+	padding := strings.Repeat(" ", maxCatalogBytes)
+	if _, err := ParseCatalog(io.MultiReader(strings.NewReader(padding), strings.NewReader(doc))); err == nil {
+		t.Error("catalog over the size limit was accepted")
 	}
 }
 
