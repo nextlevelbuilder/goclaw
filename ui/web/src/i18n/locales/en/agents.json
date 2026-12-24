@@ -837,8 +837,8 @@
     },
     "contextPruning": {
       "title": "Context Pruning",
-      "description": "Trim old tool results to save context window",
-      "descriptionSimple": "Automatically trims old tool results to prevent context overflow. Set mode to 'cache-ttl' to enable.",
+      "description": "Trim old tool results and long messages to save context window",
+      "descriptionSimple": "Automatically trims old tool results and long messages to prevent context overflow. Set mode to 'cache-ttl' to enable.",
       "mode": "Mode",
       "keepLastAssistants": "Keep Last Assistants",
       "softTrimRatio": "Soft Trim Ratio (0-1)",

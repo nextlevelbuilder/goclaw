@@ -3,6 +3,8 @@ package agent
 import (
 	"fmt"
 	"log/slog"
+	"slices"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/nextlevelbuilder/goclaw/internal/config"
@@ -159,14 +161,17 @@ func resolvePruningSettings(cfg *config.ContextPruningConfig) *effectivePruningS
 	return s
 }
 
-// pruneContextMessages trims old tool results to reduce context window usage.
-// Matching TS src/agents/pi-extensions/context-pruning/pruner.ts.
+// pruneContextMessages trims old tool results, then old long user and assistant
+// text, to reduce context window usage.
+// Based on TS src/agents/pi-extensions/context-pruning/pruner.ts, which trims only
+// tool results.
 //
-// Two-pass approach:
+// Passes, each run only while the context is still over its ratio:
 //  1. Soft trim: keep head + tail of long tool results, drop middle.
-//  2. Hard clear: replace entire tool result with placeholder.
+//     If that is not enough, do the same for long text (see trimOldText).
+//  2. Hard clear: replace entire tool result with placeholder. Never applies to text.
 //
-// Only tool results older than keepLastAssistants are eligible for pruning.
+// Only messages older than keepLastAssistants are eligible for pruning.
 // Returns a new slice if any changes were made, otherwise the original.
 //
 // When tc is non-nil, token counting uses tiktoken for accuracy (especially
@@ -243,10 +248,6 @@ func pruneContextMessages(msgs []providers.Message, contextWindowTokens int, cfg
 		}
 	}
 
-	if len(prunableIndexes) == 0 {
-		return msgs
-	}
-
 	// Build tool call name map for media tool detection in soft trim.
 	toolCallNames := buildToolCallNameMap(msgs)
 
@@ -275,25 +276,13 @@ func pruneContextMessages(msgs []providers.Message, contextWindowTokens int, cfg
 			copy(result, msgs)
 		}
 
-		// Tail-aware split: if tail has important content (errors, summaries),
-		// use dynamic 70/30 split. Otherwise use configured head/tail sizes.
-		// String slicing always uses chars (not tokens).
 		headChars := settings.softTrimHeadChars
 		tailChars := settings.softTrimTailChars
 		if isMedia {
 			headChars = mediaSoftTrimHeadChars
 			tailChars = mediaSoftTrimTailChars
 		}
-		if hasImportantTail(msg.Content) {
-			totalBudget := headChars + tailChars
-			tailChars = totalBudget * 7 / 10
-			headChars = totalBudget - tailChars
-		}
-		head := takeHead(msg.Content, headChars)
-		tail := takeTail(msg.Content, tailChars)
-		msgChars := utf8.RuneCountInString(msg.Content)
-		trimmed := fmt.Sprintf("%s\n...\n%s\n\n[Tool result trimmed: kept first %d chars and last %d chars of %d chars.]",
-			head, tail, headChars, tailChars, msgChars)
+		trimmed := keepHeadAndTail(msg.Content, headChars, tailChars, "Tool result")
 
 		result[idx] = providers.Message{
 			Role:       msg.Role,
@@ -315,6 +304,18 @@ func pruneContextMessages(msgs []providers.Message, contextWindowTokens int, cfg
 		output = result
 	}
 
+	// Tool results go first because they can usually be fetched again. Text is
+	// trimmed only when that was not enough.
+	ratio = float64(totalTokens) / float64(tokenWindow)
+	if ratio >= settings.softTrimRatio {
+		var trimmedCount, savedTokens int
+		output, trimmedCount, savedTokens = trimOldText(output, pruneStart, cutoffIndex, softTrimMaxTokens, settings, est)
+		totalTokens -= savedTokens
+		if stats != nil {
+			stats.ResultsTrimmed += trimmedCount
+		}
+	}
+
 	// Re-check ratio after soft trim.
 	ratio = float64(totalTokens) / float64(tokenWindow)
 	if ratio < settings.hardClearRatio || !settings.hardClearEnabled {
@@ -331,11 +332,7 @@ func pruneContextMessages(msgs []providers.Message, contextWindowTokens int, cfg
 	}
 
 	// Pass 2: Hard clear — replace entire tool results with placeholder.
-	if result == nil {
-		result = make([]providers.Message, len(msgs))
-		copy(result, msgs)
-		output = result
-	}
+	output = slices.Clone(output)
 
 	for _, idx := range prunableIndexes {
 		if ratio < settings.hardClearRatio {
@@ -367,6 +364,87 @@ func pruneContextMessages(msgs []providers.Message, contextWindowTokens int, cfg
 	}
 
 	return output
+}
+
+// Prefixes of the messages that stand in for summarized history.
+const (
+	previousSummaryPrefix = "[Previous conversation summary]"
+	earlierSummaryPrefix  = "[Summary of earlier conversation]"
+)
+
+const textTrimMarker = "Message"
+
+// trimOldText soft-trims long user and assistant text in msgs[firstUser:cutoff].
+// It returns a new slice when something was trimmed, how many messages were
+// trimmed, and the estimator units saved.
+//
+// Never trimmed: the first user message in the request (the summary, when there is
+// one), the current turn, summaries of earlier history, and assistant messages that
+// providers resend from RawAssistantContent.
+func trimOldText(msgs []providers.Message, firstUser, cutoff, maxTokens int, settings *effectivePruningSettings, est *pruningEstimator) ([]providers.Message, int, int) {
+	// keepLastAssistants alone does not protect the current user message once the
+	// run has made that many tool iterations.
+	end := min(cutoff, pipeline.CurrentTurnStart(msgs))
+
+	output := msgs
+	trimmedCount, savedTokens := 0, 0
+	for i := firstUser + 1; i < end; i++ {
+		msg := msgs[i]
+		if !isTrimmableText(msg) {
+			continue
+		}
+		before := est.estimateTokens(msg.Content)
+		if before <= maxTokens {
+			continue
+		}
+		content := keepHeadAndTail(msg.Content, settings.softTrimHeadChars, settings.softTrimTailChars, textTrimMarker)
+		saved := before - est.estimateTokens(content)
+		if saved <= 0 {
+			continue // head + tail already cover (almost) the whole message
+		}
+		if trimmedCount == 0 {
+			output = slices.Clone(msgs)
+		}
+		output[i].Content = content // every other field stays as it was
+		trimmedCount++
+		savedTokens += saved
+	}
+	return output, trimmedCount, savedTokens
+}
+
+func isTrimmableText(msg providers.Message) bool {
+	switch msg.Role {
+	case "user":
+		return !strings.HasPrefix(msg.Content, previousSummaryPrefix) &&
+			!strings.HasPrefix(msg.Content, earlierSummaryPrefix) &&
+			!isTrimmedText(msg.Content)
+	case "assistant":
+		return len(msg.RawAssistantContent) == 0 && !isTrimmedText(msg.Content)
+	default:
+		return false
+	}
+}
+
+// isTrimmedText reports whether content already ends with the text trim notice.
+// Pruning runs every iteration on the same history, and a trimmed message can
+// still be over the limit because of the notice itself.
+func isTrimmedText(content string) bool {
+	const maxNoticeBytes = 200
+	i := strings.LastIndex(content, "\n\n["+textTrimMarker+" trimmed: kept first ")
+	return i >= 0 && len(content)-i <= maxNoticeBytes
+}
+
+// keepHeadAndTail drops the middle of content and appends a notice naming what
+// was trimmed. Sizes are in chars, not tokens. When the tail looks important
+// (errors, summaries) the same budget is split 30/70 in its favor.
+func keepHeadAndTail(content string, headChars, tailChars int, what string) string {
+	if hasImportantTail(content) {
+		totalBudget := headChars + tailChars
+		tailChars = totalBudget * 7 / 10
+		headChars = totalBudget - tailChars
+	}
+	return fmt.Sprintf("%s\n...\n%s\n\n[%s trimmed: kept first %d chars and last %d chars of %d chars.]",
+		takeHead(content, headChars), takeTail(content, tailChars), what, headChars, tailChars, utf8.RuneCountInString(content))
 }
 
 // findAssistantCutoff returns the index of the Nth-from-last assistant message.

@@ -126,7 +126,7 @@
   "agents.compaction.timeoutSeconds": "超时秒数",
   "agents.compaction.timeoutSecondsTip": "等待上下文压缩的最长时间，超时后保留原始历史。",
   "agents.pruning.title": "上下文裁剪",
-  "agents.pruning.desc": "裁剪旧工具结果以释放上下文空间",
+  "agents.pruning.desc": "裁剪旧工具结果和长消息以释放上下文空间",
   "agents.pruning.mode": "模式",
   "agents.pruning.keepLastAssistants": "保留最后的助手轮次",
   "agents.pruning.keepLastAssistantsTip": "裁剪期间始终保留的最近助手轮次数量。",

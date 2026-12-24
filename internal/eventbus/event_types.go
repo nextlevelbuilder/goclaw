@@ -128,8 +128,8 @@ type ContextPrunedPayload struct {
 	TokensBefore   int
 	TokensAfter    int
 	Budget         int
-	ResultsTrimmed int // soft-trimmed count
-	ResultsCleared int // hard-cleared count
+	ResultsTrimmed int // soft-trimmed messages: tool results plus user/assistant text
+	ResultsCleared int // hard-cleared tool results
 	Compacted      bool
 	Trigger        string // "soft" | "hard" | "compact"
 }

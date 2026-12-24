@@ -1,12 +1,17 @@
 package agent
 
 import (
+	"context"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
+	"unicode/utf8"
 
 	"github.com/nextlevelbuilder/goclaw/internal/config"
 	"github.com/nextlevelbuilder/goclaw/internal/pipeline"
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
+	"github.com/nextlevelbuilder/goclaw/internal/tokencount"
 )
 
 // ─── resolvePruningSettings ───────────────────────────────────────────────
@@ -564,6 +569,347 @@ func TestPruneContextMessages_Stats_NilSafe(t *testing.T) {
 	}
 	cfg := &config.ContextPruningConfig{Mode: "cache-ttl"}
 	_ = pruneContextMessages(msgs, 5000, cfg, nil, "", nil) // must not panic
+}
+
+// ─── Text trimming ────────────────────────────────────────────────────────
+
+func assistants(contents ...string) []providers.Message {
+	out := make([]providers.Message, len(contents))
+	for i, c := range contents {
+		out[i] = providers.Message{Role: "assistant", Content: c}
+	}
+	return out
+}
+
+func pruneWithStats(msgs []providers.Message, window int, cfg *config.ContextPruningConfig, tc tokencount.TokenCounter) ([]providers.Message, pipeline.PruneStats) {
+	var stats pipeline.PruneStats
+	got := pruneContextMessages(msgs, window, cfg, tc, "", &stats)
+	return got, stats
+}
+
+func assertUnchanged(t *testing.T, got, want []providers.Message, indexes ...int) {
+	t.Helper()
+	for _, i := range indexes {
+		if got[i].Content != want[i].Content {
+			t.Errorf("message %d (%s) changed: %d bytes, want %d", i, want[i].Role, len(got[i].Content), len(want[i].Content))
+		}
+	}
+}
+
+func TestPruneContextMessages_TextOnlyHistory_TrimsOldLongMessages(t *testing.T) {
+	long := "HEAD" + strings.Repeat("x", 20000) + "TAIL"
+	msgs := []providers.Message{
+		{Role: "user", Content: "first"},
+		{Role: "assistant", Content: long},
+		{Role: "user", Content: long},
+		{Role: "assistant", Content: "a2"},
+		{Role: "user", Content: "q3"},
+		{Role: "assistant", Content: "a3"},
+		{Role: "user", Content: "q4"},
+		{Role: "assistant", Content: "a4"},
+		{Role: "user", Content: "current", CurrentTurn: true},
+	}
+	got, stats := pruneWithStats(msgs, 10000, nil, nil)
+
+	if stats.ResultsTrimmed != 2 || stats.ResultsCleared != 0 {
+		t.Errorf("stats = %+v, want 2 trimmed and 0 cleared", stats)
+	}
+	for _, i := range []int{1, 2} {
+		c := got[i].Content
+		if !strings.HasPrefix(c, "HEAD") || !strings.Contains(c, "TAIL\n\n[Message trimmed: kept first 3000 chars and last 3000 chars of 20008 chars.]") {
+			t.Errorf("message %d lost its head, tail or notice: %q", i, testTruncate(c, 60))
+		}
+		if len(c) > 6200 {
+			t.Errorf("message %d is %d chars, want about 6000", i, len(c))
+		}
+		if msgs[i].Content != long {
+			t.Errorf("input message %d was modified", i)
+		}
+	}
+
+	// Pruning runs on every iteration, so a second pass must not trim again.
+	again, stats := pruneWithStats(got, 5000, nil, nil)
+	if stats.ResultsTrimmed != 0 {
+		t.Errorf("second pass trimmed %d messages, want 0", stats.ResultsTrimmed)
+	}
+	assertUnchanged(t, again, got, 1, 2)
+}
+
+func TestPruneContextMessages_Text_SummaryFirst_TrimsFirstRealUserMessage(t *testing.T) {
+	long := strings.Repeat("x", 20000)
+	msgs := append([]providers.Message{
+		{Role: "user", Content: previousSummaryPrefix + "\n" + long},
+		{Role: "assistant", Content: "ok"},
+		{Role: "user", Content: long},
+	}, assistants("a", "b", "c")...)
+	msgs = append(msgs, providers.Message{Role: "user", Content: "current", CurrentTurn: true})
+
+	got, stats := pruneWithStats(msgs, 10000, nil, nil)
+	if stats.ResultsTrimmed != 1 || len(got[2].Content) >= len(long) {
+		t.Errorf("want only the first real user message trimmed, got %d trimmed", stats.ResultsTrimmed)
+	}
+	assertUnchanged(t, got, msgs, 0)
+}
+
+func TestPruneContextMessages_Text_ImportantTailKeepsMoreOfTheEnd(t *testing.T) {
+	msgs := append([]providers.Message{
+		{Role: "user", Content: "first"},
+		{Role: "user", Content: strings.Repeat("h", 10000) + strings.Repeat("t", 9995) + " done"},
+	}, assistants("a", "b", "c")...)
+	msgs = append(msgs, providers.Message{Role: "user", Content: "current", CurrentTurn: true})
+
+	got, _ := pruneWithStats(msgs, 10000, nil, nil)
+	want := strings.Repeat("h", 1800) + "\n...\n" + strings.Repeat("t", 4195) + " done" +
+		"\n\n[Message trimmed: kept first 1800 chars and last 4200 chars of 20000 chars.]"
+	if got[1].Content != want {
+		t.Errorf("got %d bytes ending in %q, want 1800 head and 4200 tail chars",
+			len(got[1].Content), takeTail(got[1].Content, 90))
+	}
+}
+
+func TestPruneContextMessages_HardClearOnly_InputUnchanged(t *testing.T) {
+	result := strings.Repeat("y", 5000) // under the soft trim limit
+	msgs := append([]providers.Message{
+		{Role: "user", Content: "first"},
+		{Role: "assistant", ToolCalls: []providers.ToolCall{{ID: "c1", Name: "exec"}}},
+		{Role: "tool", ToolCallID: "c1", Content: result},
+	}, assistants("a", "b", "c")...)
+
+	cfg := &config.ContextPruningConfig{MinPrunableToolChars: 100}
+	got, stats := pruneWithStats(msgs, 2000, cfg, nil)
+	if stats != (pipeline.PruneStats{ResultsCleared: 1}) {
+		t.Fatalf("stats = %+v, want 1 cleared and nothing trimmed", stats)
+	}
+	if got[2].Content != defaultHardClearPlaceholder {
+		t.Error("tool result was not cleared")
+	}
+	if msgs[2].Content != result {
+		t.Error("input message was modified")
+	}
+}
+
+func TestPruneContextMessages_Text_ProtectedMessagesStayWhole(t *testing.T) {
+	long := strings.Repeat("x", 20000)
+	msgs := append([]providers.Message{
+		{Role: "user", Content: long}, // first user message in the request
+		{Role: "assistant", Content: "ok"},
+		{Role: "user", Content: previousSummaryPrefix + "\n" + long},
+		{Role: "user", Content: earlierSummaryPrefix + "\n" + long},
+		{Role: "assistant", Content: long, RawAssistantContent: []byte(`[{"type":"text"}]`)},
+		{Role: "user", Content: long}, // the only message that may be trimmed
+	}, assistants(long, long, long)...)
+	msgs = append(msgs, providers.Message{Role: "user", Content: "current", CurrentTurn: true})
+
+	got, stats := pruneWithStats(msgs, 10000, nil, nil)
+	if stats.ResultsTrimmed != 1 {
+		t.Errorf("ResultsTrimmed = %d, want 1", stats.ResultsTrimmed)
+	}
+	if len(got[5].Content) >= len(long) {
+		t.Error("old user message was not trimmed")
+	}
+	assertUnchanged(t, got, msgs, 0, 1, 2, 3, 4, 6, 7, 8)
+}
+
+func TestPruneContextMessages_Text_CurrentTurnStaysWhole(t *testing.T) {
+	long := strings.Repeat("x", 20000)
+	for name, flagged := range map[string]bool{"flagged": true, "last user message": false} {
+		t.Run(name, func(t *testing.T) {
+			msgs := []providers.Message{
+				{Role: "user", Content: "first"},
+				{Role: "assistant", Content: long},
+				{Role: "user", Content: long, CurrentTurn: flagged},
+				{Role: "assistant", Content: long, ToolCalls: []providers.ToolCall{{ID: "c0", Name: "exec"}}},
+				{Role: "tool", ToolCallID: "c0", Content: "r0"},
+			}
+			for _, id := range []string{"c1", "c2", "c3"} {
+				msgs = append(msgs,
+					providers.Message{Role: "assistant", ToolCalls: []providers.ToolCall{{ID: id, Name: "exec"}}},
+					providers.Message{Role: "tool", ToolCallID: id, Content: "r"})
+			}
+			got, stats := pruneWithStats(msgs, 10000, nil, nil)
+			if stats.ResultsTrimmed != 1 || len(got[1].Content) >= len(long) {
+				t.Errorf("want only the previous turn trimmed, got %d trimmed", stats.ResultsTrimmed)
+			}
+			assertUnchanged(t, got, msgs, 2, 3)
+		})
+	}
+}
+
+func TestPruneContextMessages_Text_KeepsOtherFields(t *testing.T) {
+	long := strings.Repeat("x", 20000)
+	now := time.Now()
+	msgs := append([]providers.Message{
+		{Role: "user", Content: "first"},
+		{Role: "assistant", Content: long, Thinking: "why", Phase: "commentary", CreatedAt: &now,
+			ToolCalls: []providers.ToolCall{{ID: "c1", Name: "exec"}}},
+		{Role: "tool", ToolCallID: "c1", Content: "r"},
+		{Role: "user", Content: long, MediaRefs: []providers.MediaRef{{ID: "m1"}},
+			Images: []providers.ImageContent{{MimeType: "image/png"}}},
+	}, assistants("a", "b", "c")...)
+	msgs = append(msgs, providers.Message{Role: "user", Content: "current", CurrentTurn: true})
+
+	got, stats := pruneWithStats(msgs, 10000, nil, nil)
+	if stats.ResultsTrimmed != 2 {
+		t.Fatalf("ResultsTrimmed = %d, want 2", stats.ResultsTrimmed)
+	}
+	for i := range msgs {
+		want := msgs[i]
+		want.Content = got[i].Content
+		if !reflect.DeepEqual(got[i], want) {
+			t.Errorf("message %d lost fields: got %+v", i, got[i])
+		}
+	}
+}
+
+func TestPruneContextMessages_Text_Limits(t *testing.T) {
+	off := &config.ContextPruningConfig{Mode: "off"}
+	lowMax := &config.ContextPruningConfig{SoftTrim: &config.ContextPruningSoftTrim{MaxChars: 1000}}
+	// Well above head + tail, so only the limit itself can keep a message whole.
+	highMax := &config.ContextPruningConfig{SoftTrim: &config.ContextPruningSoftTrim{MaxChars: 10000}}
+	tests := []struct {
+		name    string
+		content string
+		window  int
+		cfg     *config.ContextPruningConfig
+		counter tokencount.TokenCounter
+		trimmed int
+	}{
+		{"mode off", strings.Repeat("x", 20000), 5000, off, nil, 0},
+		{"below soft trim ratio", strings.Repeat("x", 20000), 100000, nil, nil, 0},
+		{"exactly at the limit", strings.Repeat("x", 10000), 2500, highMax, nil, 0},
+		{"one over the limit", strings.Repeat("x", 10001), 2500, highMax, nil, 1},
+		{"the notice would make it longer", strings.Repeat("x", 6001), 1500, nil, nil, 0},
+		{"head plus tail longer than the message", strings.Repeat("x", 5000), 1500, lowMax, nil, 0},
+		{"over the limit", strings.Repeat("x", 6200), 1500, nil, nil, 1},
+		{"multibyte at the limit", strings.Repeat("ệ", 10000), 2500, highMax, nil, 0},
+		{"multibyte over the limit", strings.Repeat("ệ", 9000), 1500, nil, nil, 1},
+		{"quotes a trim notice before more text", "a\n\n[Message trimmed: kept first 3000 chars and last 3000 chars of 20000 chars.]" + strings.Repeat("x", 9000), 1500, nil, nil, 1},
+		// Over the limit in tokens, but shorter than head + tail in chars.
+		{"dense text with a token counter", strings.Repeat("ệ中", 2500), 1500, nil, tokencount.NewTiktokenCounter(), 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			msgs := append([]providers.Message{{Role: "user", Content: "first"}, {Role: "user", Content: tt.content}},
+				assistants("a", "b", "c")...)
+			msgs = append(msgs, providers.Message{Role: "user", Content: "current", CurrentTurn: true})
+			got, stats := pruneWithStats(msgs, tt.window, tt.cfg, tt.counter)
+			if stats.ResultsTrimmed != tt.trimmed {
+				t.Errorf("ResultsTrimmed = %d, want %d", stats.ResultsTrimmed, tt.trimmed)
+			}
+			if tt.trimmed == 0 {
+				assertUnchanged(t, got, msgs, 1)
+			} else if !utf8.ValidString(got[1].Content) || estimateMessageChars(got[1]) >= estimateMessageChars(msgs[1]) {
+				t.Error("trimmed content is invalid UTF-8 or not shorter")
+			}
+		})
+	}
+}
+
+func TestPruneContextMessages_MixedHistory_ToolResultsFirst(t *testing.T) {
+	text := strings.Repeat("x", 10000)
+	result := strings.Repeat("y", 60000)
+	msgs := append([]providers.Message{
+		{Role: "user", Content: "first"},
+		{Role: "user", Content: text},
+		{Role: "assistant", ToolCalls: []providers.ToolCall{{ID: "c1", Name: "exec"}}},
+		{Role: "tool", ToolCallID: "c1", Content: result},
+	}, assistants("a", "b", "c")...)
+	msgs = append(msgs, providers.Message{Role: "user", Content: "current", CurrentTurn: true})
+
+	// 80k-char window: trimming the tool result leaves about 16k (20%), so text stays.
+	got, stats := pruneWithStats(msgs, 20000, nil, nil)
+	if stats != (pipeline.PruneStats{ResultsTrimmed: 1}) {
+		t.Errorf("stats = %+v, want only the tool result trimmed", stats)
+	}
+	assertUnchanged(t, got, msgs, 1)
+
+	// 40k-char window: 16k is still 40%, so the text is trimmed too.
+	got, stats = pruneWithStats(msgs, 10000, nil, nil)
+	if stats != (pipeline.PruneStats{ResultsTrimmed: 2}) {
+		t.Errorf("stats = %+v, want the tool result and the text trimmed", stats)
+	}
+	if !strings.Contains(got[1].Content, "[Message trimmed:") || !strings.Contains(got[3].Content, "[Tool result trimmed:") {
+		t.Error("each kind of message needs its own trim notice")
+	}
+
+	// Hard clear still applies to the tool result only.
+	cfg := &config.ContextPruningConfig{MinPrunableToolChars: 100}
+	got, stats = pruneWithStats(msgs, 2000, cfg, nil)
+	if stats != (pipeline.PruneStats{ResultsTrimmed: 2, ResultsCleared: 1}) {
+		t.Errorf("stats = %+v, want 2 trimmed and 1 cleared", stats)
+	}
+	if got[3].Content != defaultHardClearPlaceholder || !strings.Contains(got[1].Content, "[Message trimmed:") {
+		t.Error("hard clear must replace the tool result and leave the trimmed text")
+	}
+	if msgs[1].Content != text || msgs[3].Content != result {
+		t.Error("input messages were modified")
+	}
+}
+
+func TestPruneContextMessages_MixedHistory_TextTrimAvoidsHardClear(t *testing.T) {
+	result := strings.Repeat("y", 5000)
+	msgs := append([]providers.Message{
+		{Role: "user", Content: "first"},
+		{Role: "user", Content: strings.Repeat("x", 20000)},
+		{Role: "assistant", ToolCalls: []providers.ToolCall{{ID: "c1", Name: "exec"}}},
+		{Role: "tool", ToolCallID: "c1", Content: result},
+	}, assistants("a", "b", "c")...)
+	msgs = append(msgs, providers.Message{Role: "user", Content: "current", CurrentTurn: true})
+
+	// 28k-char window: 25k is over the hard clear ratio, and trimming the text
+	// leaves about 11k (40%), which is under it.
+	cfg := &config.ContextPruningConfig{MinPrunableToolChars: 100}
+	got, stats := pruneWithStats(msgs, 7000, cfg, nil)
+	if stats != (pipeline.PruneStats{ResultsTrimmed: 1}) {
+		t.Errorf("stats = %+v, want the text trimmed and nothing cleared", stats)
+	}
+	assertUnchanged(t, got, msgs, 3)
+}
+
+func TestPruneStage_TextOnlyHistory_FitsWithoutCompaction(t *testing.T) {
+	counter := tokencount.NewFallbackCounter()
+	loop := &Loop{tokenCounter: counter}
+	compactions := 0
+	deps := pipeline.PipelineDeps{
+		TokenCounter:    counter,
+		Config:          pipeline.PipelineConfig{ContextWindow: 12000, MaxTokens: 1000},
+		PruneMessages:   loop.makePruneMessages(),
+		SanitizeHistory: sanitizeHistory,
+		CompactMessages: func(context.Context, []providers.Message, string) ([]providers.Message, error) {
+			compactions++
+			return nil, pipeline.ErrNotCompacted
+		},
+	}
+	long := strings.Repeat("some words ", 2000)
+	state := &pipeline.RunState{
+		Input:    &pipeline.RunInput{SessionKey: "s"},
+		Messages: pipeline.NewMessageBuffer(providers.Message{Role: "system"}),
+	}
+	state.Messages.SetHistory([]providers.Message{
+		{Role: "user", Content: "first"},
+		{Role: "assistant", Content: long},
+		{Role: "user", Content: long},
+		{Role: "assistant", Content: "a2"},
+		{Role: "user", Content: "q3"},
+		{Role: "assistant", Content: "a3"},
+		{Role: "user", Content: "q4"},
+		{Role: "assistant", Content: "a4"},
+		{Role: "user", Content: "current"},
+	})
+	state.Messages.MarkCurrentTurn()
+
+	if err := pipeline.NewPruneStage(&deps, nil).Execute(context.Background(), state); err != nil {
+		t.Fatal(err)
+	}
+	if compactions != 0 {
+		t.Errorf("compaction ran %d times, want 0", compactions)
+	}
+	if state.Prune.HistoryTokens > state.Prune.HistoryBudget {
+		t.Errorf("history is %d tokens, over the %d budget", state.Prune.HistoryTokens, state.Prune.HistoryBudget)
+	}
+	if n := state.Messages.HistoryLen(); n != 9 {
+		t.Errorf("history has %d messages, want all 9", n)
+	}
 }
 
 // ─── parseTTL (Phase 06) ─────────────────────────────────────────────────

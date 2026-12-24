@@ -126,7 +126,7 @@
   "agents.compaction.timeoutSeconds": "Timeout Seconds",
   "agents.compaction.timeoutSecondsTip": "Maximum time to wait for compaction before keeping the original history.",
   "agents.pruning.title": "Context Pruning",
-  "agents.pruning.desc": "Trim old tool results to free context space",
+  "agents.pruning.desc": "Trim old tool results and long messages to free context space",
   "agents.pruning.mode": "Mode",
   "agents.pruning.keepLastAssistants": "Keep Last Assistants",
   "agents.pruning.keepLastAssistantsTip": "Number of recent assistant turns to always preserve during pruning.",

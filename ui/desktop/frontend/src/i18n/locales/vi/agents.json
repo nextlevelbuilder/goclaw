@@ -389,7 +389,7 @@
     },
     "contextPruning": {
       "title": "Cắt bớt ngữ cảnh",
-      "description": "Cắt bỏ kết quả công cụ cũ để tiết kiệm cửa sổ ngữ cảnh",
+      "description": "Cắt bỏ kết quả công cụ cũ và tin nhắn dài để tiết kiệm cửa sổ ngữ cảnh",
       "mode": "Chế độ",
       "keepLastAssistants": "Giữ trợ lý cuối",
       "softTrimRatio": "Tỷ lệ cắt mềm (0-1)",

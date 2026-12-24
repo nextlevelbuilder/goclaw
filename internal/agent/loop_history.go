@@ -283,7 +283,7 @@ func (l *Loop) buildMessages(ctx context.Context, history []providers.Message, s
 	if summary != "" {
 		messages = append(messages, providers.Message{
 			Role:    "user",
-			Content: fmt.Sprintf("[Previous conversation summary]\n%s", summary),
+			Content: previousSummaryPrefix + "\n" + summary,
 		})
 		messages = append(messages, providers.Message{
 			Role:    "assistant",
