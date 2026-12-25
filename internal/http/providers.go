@@ -377,6 +377,9 @@ func (h *ProvidersHandler) registerInMemory(p *store.LLMProviderData) providerRu
 		base, model := openAIProviderDefaults(p.ProviderType, apiBase)
 		prov := providers.NewOpenAIProvider(p.Name, p.APIKey, base, model)
 		prov.WithThinkingEnabled(store.ParseThinkingEnabled(p.Settings))
+		if p.ProviderType == store.ProviderTrustedRouter {
+			prov.WithSiteInfo("https://goclaw.sh", "GoClaw")
+		}
 		h.providerReg.RegisterForTenant(p.TenantID, prov)
 	}
 	return providerRuntimeRegistered

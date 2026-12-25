@@ -15,10 +15,12 @@ import (
 )
 
 func TestRegisterProvidersTrustedRouterDefaultsAndAuth(t *testing.T) {
-	var gotPath, gotAuth string
+	var gotPath, gotAuth, gotTitle, gotReferer string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotPath = r.URL.Path
 		gotAuth = r.Header.Get("Authorization")
+		gotTitle = r.Header.Get("X-Title")
+		gotReferer = r.Header.Get("HTTP-Referer")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"choices": []map[string]any{{
 				"message":       map[string]string{"content": "ok"},
@@ -51,6 +53,9 @@ func TestRegisterProvidersTrustedRouterDefaultsAndAuth(t *testing.T) {
 	}
 	if gotAuth != "Bearer trustedrouter-key" {
 		t.Fatalf("Authorization = %q, want Bearer trustedrouter-key", gotAuth)
+	}
+	if gotTitle != "GoClaw" || gotReferer != "https://goclaw.sh" {
+		t.Fatalf("X-Title = %q, HTTP-Referer = %q, want GoClaw and https://goclaw.sh", gotTitle, gotReferer)
 	}
 }
 

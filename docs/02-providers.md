@@ -160,7 +160,7 @@ Set `GOCLAW_REQUESTY_API_KEY` in the environment (keys are created at https://ap
 
 ### TrustedRouter setup
 
-Set `GOCLAW_TRUSTEDROUTER_API_KEY` in the environment (keys are created at https://trustedrouter.com/console/api-keys), or add the key through the setup wizard. Models use `vendor/model` ids such as `anthropic/claude-sonnet-5.6`, `openai/gpt-6.1-sol`, `google/gemini-3.8-flash`, or `z-ai/glm-5.4`. The provider models list loads the live catalog, which is also public at https://api.trustedrouter.com/v1/models.
+Set `GOCLAW_TRUSTEDROUTER_API_KEY` in the environment (keys are created at https://trustedrouter.com/console/api-keys?utm_source=goclaw), or add the key through the setup wizard. Models use `vendor/model` ids such as `anthropic/claude-sonnet-5.6`, `openai/gpt-6.1-sol`, `google/gemini-3.8-flash`, or `z-ai/glm-5.4`. The provider models list loads the live catalog, which is also public at https://api.trustedrouter.com/v1/models.
 
 ```json5
 {
