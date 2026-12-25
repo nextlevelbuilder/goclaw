@@ -480,7 +480,7 @@ agents: {
 | `keepLastAssistants` | 3 | Number of recent assistant messages protected from pruning |
 | `softTrimRatio` | 0.3 | Token ratio threshold to trigger Pass 1, checked again before trimming text |
 | `hardClearRatio` | 0.5 | Token ratio threshold to trigger Pass 2 |
-| `minPrunableToolChars` | 50,000 | Minimum tool result length eligible for hard clear |
+| `minPrunableToolChars` | 50,000 | Minimum total length (in characters, after Pass 1) of all old tool results, media results included, for Pass 2 to run |
 
 ### Protected Zone
 
