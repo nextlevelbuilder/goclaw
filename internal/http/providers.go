@@ -417,6 +417,11 @@ func openAIProviderDefaults(providerType, apiBase string) (string, string) {
 			apiBase = store.RequestyDefaultAPIBase
 		}
 		return apiBase, store.RequestyDefaultModel
+	case store.ProviderTrustedRouter:
+		if apiBase == "" {
+			apiBase = store.TrustedRouterDefaultAPIBase
+		}
+		return apiBase, store.TrustedRouterDefaultModel
 	default:
 		return apiBase, ""
 	}

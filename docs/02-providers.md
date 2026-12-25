@@ -100,6 +100,7 @@ Supported price units: input, output, cache read, cache write, reasoning, reques
 | api_route | `https://global.api-route.com/v1` | `gpt-5.4-mini` | API Route branded OpenAI-compatible endpoint |
 | openrouter | `https://openrouter.ai/api/v1` | `anthropic/claude-sonnet-5.5` | Model must contain `/` |
 | requesty | `https://router.requesty.ai/v1` | `openai/gpt-4o-mini` | Requesty router; regional bases such as `https://router.eu.requesty.ai/v1` |
+| trustedrouter | `https://api.trustedrouter.com/v1` | `deepseek/deepseek-v4-flash` | TrustedRouter router; `vendor/model` ids |
 | groq | `https://api.groq.com/openai/v1` | `llama-3.3-70b-versatile` | |
 | deepseek | `https://api.deepseek.com/v1` | `deepseek-chat` | |
 | gemini | `https://generativelanguage.googleapis.com/v1beta/openai` | `gemini-3.6-flash` | Skips empty content fields |
@@ -152,6 +153,27 @@ Set `GOCLAW_REQUESTY_API_KEY` in the environment (keys are created at https://ap
     defaults: {
       provider: "requesty",
       model: "openai/gpt-4o-mini"
+    }
+  }
+}
+```
+
+### TrustedRouter setup
+
+Set `GOCLAW_TRUSTEDROUTER_API_KEY` in the environment (keys are created at https://trustedrouter.com/console/api-keys), or add the key through the setup wizard. Models use `vendor/model` ids such as `anthropic/claude-sonnet-5.6`, `openai/gpt-6.1-sol`, `google/gemini-3.8-flash`, or `z-ai/glm-5.4`. The provider models list loads the live catalog, which is also public at https://api.trustedrouter.com/v1/models.
+
+```json5
+{
+  providers: {
+    trustedrouter: {
+      api_key: "...",
+      api_base: "https://api.trustedrouter.com/v1"
+    }
+  },
+  agents: {
+    defaults: {
+      provider: "trustedrouter",
+      model: "deepseek/deepseek-v4-flash"
     }
   }
 }

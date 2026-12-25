@@ -76,6 +76,17 @@ func registerProviders(registry *providers.Registry, cfg *config.Config, modelRe
 		slog.Info("registered provider", "name", "requesty")
 	}
 
+	if cfg.Providers.TrustedRouter.APIKey != "" {
+		base := cfg.Providers.TrustedRouter.APIBase
+		if base == "" {
+			base = store.TrustedRouterDefaultAPIBase
+		}
+		prov := providers.NewOpenAIProvider("trustedrouter", cfg.Providers.TrustedRouter.APIKey, base, store.TrustedRouterDefaultModel)
+		prov.WithProviderType(store.ProviderTrustedRouter)
+		registry.Register(prov)
+		slog.Info("registered provider", "name", "trustedrouter")
+	}
+
 	if cfg.Providers.OpenRouter.APIKey != "" {
 		orProv := providers.NewOpenAIProvider("openrouter", cfg.Providers.OpenRouter.APIKey, "https://openrouter.ai/api/v1", "anthropic/claude-sonnet-5.5")
 		orProv.WithSiteInfo("https://goclaw.sh", "GoClaw")
@@ -516,6 +527,11 @@ func openAIProviderDefaults(providerType, apiBase string) (string, string) {
 			apiBase = store.RequestyDefaultAPIBase
 		}
 		return apiBase, store.RequestyDefaultModel
+	case store.ProviderTrustedRouter:
+		if apiBase == "" {
+			apiBase = store.TrustedRouterDefaultAPIBase
+		}
+		return apiBase, store.TrustedRouterDefaultModel
 	default:
 		return apiBase, ""
 	}
