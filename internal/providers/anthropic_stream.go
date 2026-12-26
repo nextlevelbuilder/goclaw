@@ -184,8 +184,16 @@ func (p *AnthropicProvider) chatStreamOnce(ctx context.Context, req ChatRequest,
 						result.FinishReason = "tool_calls"
 					case "max_tokens", "model_context_window_exceeded":
 						result.FinishReason = "length"
+					case "refusal":
+						result.FinishReason = "content_filter"
 					default:
 						result.FinishReason = "stop"
+					}
+				}
+				if result.Content == "" && ev.Delta.StopDetails != nil && ev.Delta.StopDetails.Explanation != "" {
+					result.Content = ev.Delta.StopDetails.Explanation
+					if onChunk != nil {
+						onChunk(StreamChunk{Content: ev.Delta.StopDetails.Explanation})
 					}
 				}
 				if u := ev.Usage; u.OutputTokens > 0 || u.InputTokens > 0 ||

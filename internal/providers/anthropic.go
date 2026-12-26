@@ -242,8 +242,14 @@ func (p *AnthropicProvider) parseResponse(resp *anthropicResponse) *ChatResponse
 		result.FinishReason = "tool_calls"
 	case "max_tokens", "model_context_window_exceeded":
 		result.FinishReason = "length"
+	case "refusal":
+		result.FinishReason = "content_filter"
 	default:
 		result.FinishReason = "stop"
+	}
+
+	if result.Content == "" && resp.StopDetails != nil && resp.StopDetails.Explanation != "" {
+		result.Content = resp.StopDetails.Explanation
 	}
 
 	result.Usage = &Usage{
@@ -281,10 +287,17 @@ func preserveAnthropicToolContent(result *ChatResponse, raw []byte) {
 
 // --- Anthropic API types (internal) ---
 
+type anthropicStopDetails struct {
+	Type        string `json:"type,omitempty"`
+	Category    string `json:"category,omitempty"`
+	Explanation string `json:"explanation,omitempty"`
+}
+
 type anthropicResponse struct {
-	Content    []anthropicContentBlock `json:"content"`
-	StopReason string                  `json:"stop_reason"`
-	Usage      anthropicUsage          `json:"usage"`
+	Content     []anthropicContentBlock `json:"content"`
+	StopReason  string                  `json:"stop_reason"`
+	StopDetails *anthropicStopDetails   `json:"stop_details,omitempty"`
+	Usage       anthropicUsage          `json:"usage"`
 }
 
 type anthropicContentBlock struct {
@@ -330,7 +343,8 @@ type anthropicContentBlockDeltaEvent struct {
 
 type anthropicMessageDeltaEvent struct {
 	Delta struct {
-		StopReason string `json:"stop_reason,omitempty"`
+		StopReason  string                `json:"stop_reason,omitempty"`
+		StopDetails *anthropicStopDetails `json:"stop_details,omitempty"`
 	} `json:"delta"`
 	Usage anthropicUsage `json:"usage"`
 }
