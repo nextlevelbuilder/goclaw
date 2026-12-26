@@ -250,26 +250,120 @@ func (m *ExecApprovalManager) isSafeBin(command string) bool {
 	return safeBins[extractBin(command)]
 }
 
-// extractBin returns the first word of a command (the binary name).
+// extractBin returns the base name of the command's binary, skipping leading
+// environment variable assignments. It returns "" when the binary cannot be
+// determined safely, so that the command is never auto-approved.
 func extractBin(command string) string {
-	command = strings.TrimSpace(command)
-	// Skip env var assignments like FOO=bar cmd
-	for strings.Contains(command, "=") {
-		parts := strings.SplitN(command, " ", 2)
-		if !strings.Contains(parts[0], "=") {
-			break
-		}
-		if len(parts) < 2 {
+	rest := strings.TrimSpace(command)
+	for rest != "" {
+		raw, word, tail, operator, ok := nextCommandWord(rest)
+		// An operator or a substitution can run another command. "${...}",
+		// "$[...]" and "$'...'" follow quoting rules that nextCommandWord does
+		// not model. A line continuation can split "$(" so that these checks
+		// miss it.
+		if !ok || operator || strings.Contains(raw, "\\\n") ||
+			strings.Contains(raw, "$(") || strings.Contains(raw, "`") ||
+			strings.Contains(raw, "${") || strings.Contains(raw, "$[") ||
+			strings.Contains(raw, "$'") {
 			return ""
 		}
-		command = strings.TrimSpace(parts[1])
+		if isEnvAssignment(raw) {
+			rest = tail
+			continue
+		}
+		// Any other word with an unquoted '=' may still be an assignment in
+		// some shells, such as an array element (A[0]=/ls or A[4/2]=/ls).
+		if hasUnquotedEq(raw) {
+			return ""
+		}
+		return filepath.Base(word)
 	}
+	return ""
+}
 
-	fields := strings.Fields(command)
-	if len(fields) == 0 {
-		return ""
+// hasUnquotedEq reports whether raw contains an unquoted, unescaped '='.
+func hasUnquotedEq(raw string) bool {
+	var quote byte
+	for i := 0; i < len(raw); i++ {
+		c := raw[i]
+		switch {
+		case quote != 0 && c == quote:
+			quote = 0
+		case c == '\\' && quote != '\'' && i+1 < len(raw):
+			i++
+		case quote != 0:
+		case c == '\'' || c == '"':
+			quote = c
+		case c == '=':
+			return true
+		}
 	}
-	return filepath.Base(fields[0])
+	return false
+}
+
+// nextCommandWord splits the first word off s at unquoted whitespace. raw is the
+// word as written and word has its quoting removed. Shell operators do not end
+// the word: operator reports an unquoted, unescaped one in it. ok is false if a
+// quote is left open.
+func nextCommandWord(s string) (raw, word, tail string, operator, ok bool) {
+	var b strings.Builder
+	var quote byte
+	i := 0
+loop:
+	for ; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case quote != 0 && c == quote:
+			quote = 0
+		case c == '\\' && quote != '\'' && i+1 < len(s):
+			i++
+			// Inside double quotes a backslash only escapes a few characters.
+			if quote == '"' && !strings.ContainsRune("$`\"\\\n", rune(s[i])) {
+				b.WriteByte('\\')
+			}
+			if s[i] != '\n' {
+				b.WriteByte(s[i])
+			}
+		case quote != 0:
+			b.WriteByte(c)
+		case c == '\'' || c == '"':
+			quote = c
+		case c == ' ' || c == '\t' || c == '\n':
+			break loop
+		default:
+			if strings.IndexByte(";&|<>()", c) >= 0 {
+				operator = true
+			}
+			b.WriteByte(c)
+		}
+	}
+	return s[:i], b.String(), strings.TrimSpace(s[i:]), operator, quote == 0
+}
+
+// isEnvAssignment reports whether word is a shell environment variable
+// assignment of the form NAME=VALUE or NAME+=VALUE, where NAME is a valid POSIX
+// identifier.
+func isEnvAssignment(word string) bool {
+	idx := strings.IndexByte(word, '=')
+	if idx <= 0 {
+		return false
+	}
+	name := strings.TrimSuffix(word[:idx], "+")
+	if name == "" {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		isLetter := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+		isDigit := c >= '0' && c <= '9'
+		if i == 0 && !isLetter {
+			return false
+		}
+		if !isLetter && !isDigit {
+			return false
+		}
+	}
+	return true
 }
 
 func truncateCmd(s string, n int) string {
