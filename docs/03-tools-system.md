@@ -593,6 +593,8 @@ Teammate results route through the message bus with a `"teammate:"` prefix, surf
 
 Media tools follow a provider-chain pattern: multiple backends are tried in priority order; the first successful response wins.
 
+`create_image`, `create_video` and the `read_*` media tools use defaults when no chain is configured. Defaults are matched by provider type, so a Gemini provider can have any name. Other providers, such as OpenAI-compatible ones, Claude CLI and coding plans, are matched only by exact name (`openai`, `claude-cli`). Configured providers that are not registered are skipped; if none is left, the defaults are used, except providers disabled in the tool's settings.
+
 **Generation chain** (configurable via per-tenant config):
 - Images: OpenAI DALL-E → Gemini → MiniMax → DashScope → BytePlus
 - Audio/music: MiniMax → ElevenLabs

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 
@@ -158,7 +159,8 @@ func (r *Registry) List(ctx context.Context) []string {
 	return r.ListForTenant(r.tenantFromContext(ctx))
 }
 
-// ListForTenant returns provider names available to a tenant (tenant-specific + master defaults).
+// ListForTenant returns provider names available to a tenant: tenant-specific
+// first, then master defaults, each sorted by name.
 func (r *Registry) ListForTenant(tenantID uuid.UUID) []string {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -180,9 +182,11 @@ func (r *Registry) ListForTenant(tenantID uuid.UUID) []string {
 				}
 			}
 		}
+		slices.Sort(names)
 	}
 
 	// Add master tenant providers (not already overridden)
+	tenantCount := len(names)
 	for key := range r.providers {
 		if after, ok := strings.CutPrefix(key, masterPrefix); ok {
 			name := after
@@ -192,6 +196,7 @@ func (r *Registry) ListForTenant(tenantID uuid.UUID) []string {
 			}
 		}
 	}
+	slices.Sort(names[tenantCount:])
 
 	return names
 }

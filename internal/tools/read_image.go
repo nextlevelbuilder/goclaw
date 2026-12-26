@@ -217,7 +217,8 @@ func (t *ReadImageTool) callProvider(ctx context.Context, cp credentialProvider,
 	}
 
 	// Anthropic Claude does not support URL references and requires base64-encoded image data.
-	if providerName == "anthropic" || providerName == "claude-cli" {
+	ptype := GetParamString(params, "_provider_type", providerTypeFromName(providerName))
+	if ptype == "anthropic" || providerName == "claude-cli" {
 		for _, img := range images {
 			if img.URL != "" && img.Data == "" {
 				return nil, nil, fmt.Errorf("provider %q does not support analyzing images directly from a URL", providerName)
