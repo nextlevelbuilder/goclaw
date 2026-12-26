@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -56,18 +57,21 @@ func CheckSkillDeps(m *SkillManifest) (bool, []string) {
 
 	var missing []string
 
-	// Check system binaries
+	// Check system binaries. Windows commonly exposes the Python 3
+	// interpreter as `python`, while Unix distributions conventionally use
+	// `python3`; treat those names as aliases for this runtime dependency.
 	for _, bin := range m.Requires {
-		if _, err := exec.LookPath(bin); err != nil {
+		if _, err := lookPathForDependency(bin); err != nil {
 			missing = append(missing, bin)
 		}
 	}
 
 	// Check Python packages via import with PYTHONPATH set.
-	// If python3 binary is absent, skip per-package listing — the "python3" binary
-	// is already reported via m.Requires and is the root cause.
+	// If no Python interpreter is resolvable, skip per-package listing — the
+	// missing "python3" binary is already reported via m.Requires and is the
+	// root cause.
 	if len(m.RequiresPython) > 0 {
-		if _, err := exec.LookPath("python3"); err == nil {
+		if _, err := pythonCommand(); err == nil {
 			missing = append(missing, checkPythonPackages(m.RequiresPython, m.ScriptsDir)...)
 		}
 	}
@@ -81,6 +85,31 @@ func CheckSkillDeps(m *SkillManifest) (bool, []string) {
 	}
 
 	return len(missing) == 0, missing
+}
+
+// lookPathForDependency resolves a runtime dependency name to its executable
+// path, accepting the platform aliases defined by runtimeBinaryCandidates
+// (python3 -> python and pip3 -> pip on Windows). Keeping the alias table in one
+// place stops this lookup and CheckRuntimes from disagreeing about whether a
+// runtime is installed.
+func lookPathForDependency(name string) (string, error) {
+	return resolveRuntimeBinary(name, runtime.GOOS, exec.LookPath)
+}
+
+// pythonCommand returns the absolute path of the Python 3 interpreter,
+// honouring the `python3` -> `python` alias on Windows.
+func pythonCommand() (string, error) {
+	return lookPathForDependency("python3")
+}
+
+// pythonProbeCommand returns the interpreter path that dependency probes must
+// execute. The resolved absolute path is what actually runs, so the Windows
+// `python3` -> `python` alias never silently degrades back to a literal
+// "python3" that does not exist. When no interpreter resolves at all, the
+// historical "python3" name is kept so the probe still runs and surfaces the
+// real execution error.
+func pythonProbeCommand() string {
+	return probeCommand("python3", runtime.GOOS, exec.LookPath)
 }
 
 // checkPythonPackages checks which Python import names are importable.
@@ -102,7 +131,7 @@ func checkPythonPackages(importNames []string, scriptsDir string) []string {
 	defer cancel()
 
 	env := pythonCheckEnv(scriptsDir)
-	out, err := runDepCheckCmd(ctx, "python3", []string{"-c", sb.String()}, env, "")
+	out, err := runDepCheckCmd(ctx, pythonProbeCommand(), []string{"-c", sb.String()}, env, "")
 	if err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
 			slog.Warn("skills: python dep check timed out, falling back to find_spec probe",
@@ -155,7 +184,7 @@ func checkPythonPackagesBySpec(importNames []string, env []string, timeout time.
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
-	out, err := runDepCheckCmd(ctx, "python3", []string{"-c", sb.String()}, env, "")
+	out, err := runDepCheckCmd(ctx, pythonProbeCommand(), []string{"-c", sb.String()}, env, "")
 	if err != nil {
 		slog.Warn("skills: python find_spec fallback probe failed; treating deps as unknown rather than missing",
 			"error", err, "packages", importNames)

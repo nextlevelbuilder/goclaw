@@ -267,7 +267,7 @@ func UninstallPackage(ctx context.Context, dep string) (bool, string) {
 		return true, ""
 	case strings.HasPrefix(dep, "pip:"):
 		pkg := strings.TrimPrefix(dep, "pip:")
-		cmd := exec.CommandContext(ctx, "pip3", "uninstall", "-y", pkg)
+		cmd := exec.CommandContext(ctx, pipExecutable(), "uninstall", "-y", pkg)
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			msg := fmt.Sprintf("%s: %v", strings.TrimSpace(string(out)), err)
@@ -453,9 +453,10 @@ func apkViaHelper(ctx context.Context, action, pkg string) (bool, string) {
 }
 
 // cleanCaches removes pip and npm caches to save disk space.
-// Uses pipBinary so test fixtures can redirect pip3 invocations.
+// Uses pipExecutable so the Windows pip3 -> pip alias applies and test fixtures
+// can still redirect pip invocations through pipBinary.
 func cleanCaches(ctx context.Context) {
-	exec.CommandContext(ctx, pipBinary, "cache", "purge").Run() //nolint:errcheck
+	exec.CommandContext(ctx, pipExecutable(), "cache", "purge").Run() //nolint:errcheck
 	// Remove npm temp dirs using native Go (avoid sh -c shell glob + symlink risk).
 	// Matches only direct entries in /tmp; skips symlinks to prevent attacker-pointed rm.
 	matches, _ := filepath.Glob("/tmp/npm-*")
