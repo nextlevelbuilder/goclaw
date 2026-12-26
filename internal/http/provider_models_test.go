@@ -479,6 +479,61 @@ func TestOpenAIModelsAPIBaseDefaultsRequesty(t *testing.T) {
 	}
 }
 
+func TestProvidersHandlerListProviderModelsTrustedRouterUsesLiveCatalog(t *testing.T) {
+	token := setupProvidersAdminToken(t)
+	var capturedPath, capturedAuth string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		capturedPath = r.URL.Path
+		capturedAuth = r.Header.Get("Authorization")
+		// Trimmed from the public https://api.trustedrouter.com/v1/models response.
+		_, _ = w.Write([]byte(`{"data":[
+			{"id": "deepseek/deepseek-v4-flash", "name": "DeepSeek: DeepSeek V4 Flash 0423", "created": 0, "context_length": 1048576, "pricing": {"prompt": "0.00000009495", "completion": "0.0000001899"}, "supported_parameters": ["tools", "tool_choice", "max_tokens"]},
+			{"id": "anthropic/claude-sonnet-5.6", "name": "Anthropic: Claude Sonnet 5.6", "created": 0, "context_length": 1000000, "pricing": {"prompt": "0.00000211", "completion": "0.00001055"}, "supported_parameters": ["tools", "tool_choice", "max_tokens"]}
+		]}`))
+	}))
+	t.Cleanup(upstream.Close)
+
+	providerStore := newMockProviderStore()
+	provider := &store.LLMProviderData{
+		BaseModel:    store.BaseModel{ID: uuid.New()},
+		Name:         "trustedrouter",
+		ProviderType: store.ProviderTrustedRouter,
+		APIBase:      upstream.URL,
+		APIKey:       "trustedrouter-key",
+		Enabled:      true,
+	}
+	if err := providerStore.CreateProvider(t.Context(), provider); err != nil {
+		t.Fatalf("CreateProvider() error = %v", err)
+	}
+
+	handler := NewProvidersHandler(providerStore, newMockSecretsStore(), nil, "")
+	mux := http.NewServeMux()
+	handler.RegisterRoutes(mux)
+
+	result := providerModelsRequest(t, mux, provider.ID, token)
+	if capturedPath != "/models" {
+		t.Fatalf("request path = %q, want /models", capturedPath)
+	}
+	if capturedAuth != "Bearer trustedrouter-key" {
+		t.Fatalf("Authorization = %q, want Bearer trustedrouter-key", capturedAuth)
+	}
+	want := []string{"deepseek/deepseek-v4-flash", "anthropic/claude-sonnet-5.6"}
+	if len(result.Models) != len(want) {
+		t.Fatalf("models = %#v, want %v", result.Models, want)
+	}
+	for index, model := range result.Models {
+		if model.ID != want[index] {
+			t.Errorf("models[%d].ID = %q, want %q", index, model.ID, want[index])
+		}
+	}
+}
+
+func TestOpenAIModelsAPIBaseDefaultsTrustedRouter(t *testing.T) {
+	if got := openAIModelsAPIBase(store.ProviderTrustedRouter, ""); got != store.TrustedRouterDefaultAPIBase {
+		t.Fatalf("TrustedRouter default api base = %q, want %q", got, store.TrustedRouterDefaultAPIBase)
+	}
+}
+
 func TestProvidersHandlerListProviderModelsAIMLAPIUsesCuratedCatalog(t *testing.T) {
 	token := setupProvidersAdminToken(t)
 	providerStore := newMockProviderStore()
