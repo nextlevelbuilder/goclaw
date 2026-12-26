@@ -126,7 +126,7 @@ func (s *SQLiteTeamStore) RecordTaskEvent(ctx context.Context, event *store.Team
 func (s *SQLiteTeamStore) ListTaskEvents(ctx context.Context, taskID uuid.UUID) ([]store.TeamTaskEventData, error) {
 	tid := tenantIDForInsert(ctx)
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, task_id, event_type, actor_type, actor_id, data, created_at
+		`SELECT id, task_id, event_type, actor_type, actor_id, COALESCE(data, '{}'), created_at
 		 FROM team_task_events
 		 WHERE task_id = ? AND tenant_id = ?
 		 ORDER BY created_at ASC`, taskID, tid)
@@ -143,7 +143,7 @@ func (s *SQLiteTeamStore) ListTeamEvents(ctx context.Context, teamID uuid.UUID, 
 	}
 	tid := tenantIDForInsert(ctx)
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT e.id, e.task_id, e.event_type, e.actor_type, e.actor_id, e.data, e.created_at
+		`SELECT e.id, e.task_id, e.event_type, e.actor_type, e.actor_id, COALESCE(e.data, '{}'), e.created_at
 		 FROM team_task_events e
 		 JOIN team_tasks t ON t.id = e.task_id
 		 WHERE t.team_id = ? AND t.tenant_id = ?
@@ -161,7 +161,7 @@ func scanTaskEventRows(rows *sql.Rows) ([]store.TeamTaskEventData, error) {
 	var events []store.TeamTaskEventData
 	for rows.Next() {
 		var e store.TeamTaskEventData
-		var data json.RawMessage
+		var data []byte
 		var createdAt sqliteTime
 		if err := rows.Scan(&e.ID, &e.TaskID, &e.EventType, &e.ActorType, &e.ActorID, &data, &createdAt); err != nil {
 			return nil, err
