@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/channels"
 	"github.com/nextlevelbuilder/goclaw/internal/channels/bitrix24"
 	"github.com/nextlevelbuilder/goclaw/internal/config"
+	"github.com/nextlevelbuilder/goclaw/internal/scheduler"
 	"github.com/nextlevelbuilder/goclaw/internal/sessions"
 	"github.com/nextlevelbuilder/goclaw/internal/store"
 )
@@ -225,7 +227,7 @@ func TestResolveAgentRouteForInbound_BindingWinsOverDBDefault(t *testing.T) {
 	}
 }
 
-func TestProcessNormalMessage_AgentLookupFailurePublishesExternalCleanup(t *testing.T) {
+func TestProcessNormalMessage_AgentLookupFailurePublishesSafeError(t *testing.T) {
 	msgBus := bus.New()
 	channelMgr := channels.NewManager(msgBus)
 	channelMgr.RegisterChannel("discord-prod", consumerTestChannel{
@@ -258,10 +260,14 @@ func TestProcessNormalMessage_AgentLookupFailurePublishesExternalCleanup(t *test
 	defer cancel()
 	got, ok := msgBus.SubscribeOutbound(ctx)
 	if !ok {
-		t.Fatal("expected outbound cleanup message")
+		t.Fatal("expected outbound error message")
 	}
-	if got.Content != "" {
-		t.Fatalf("outbound content = %q, want empty cleanup for external Discord channel", got.Content)
+	const want = "⚠️ Sorry, something went wrong processing your message. Please try again."
+	if got.Content != want {
+		t.Fatalf("outbound content = %q, want safe error", got.Content)
+	}
+	if strings.Contains(got.Content, "missing-agent") || strings.Contains(got.Content, "agent not found") {
+		t.Fatalf("outbound leaked internal lookup detail: %q", got.Content)
 	}
 	if got.Channel != "discord-prod" || got.ChatID != "channel-1" {
 		t.Fatalf("outbound route = %s/%s, want discord-prod/channel-1", got.Channel, got.ChatID)
@@ -270,6 +276,151 @@ func TestProcessNormalMessage_AgentLookupFailurePublishesExternalCleanup(t *test
 		t.Fatalf("placeholder_key = %q, want metadata preserved", got.Metadata["placeholder_key"])
 	}
 }
+
+func TestProcessNormalMessage_ExternalRunFailurePublishesSafeError(t *testing.T) {
+	const secret = "sk-live-SECRETVALUE"
+	usageErr := errors.New(`iter 0 think: llm call: HTTP 429: openai-codex: {"type":"usage_limit_reached","api_key":"` + secret + `"}`)
+	panicErr := errors.New("run panic: runtime error: invalid memory address\ngoroutine 1 [running]:\nmain.main()\n\t/home/ops/.goclaw/secrets/key.json:12")
+
+	const rateLimit = "⚠️ API rate limit reached. Please try again later."
+	const generic = "⚠️ Sorry, something went wrong processing your message. Please try again."
+
+	cases := []struct {
+		name   string
+		chName string
+		chType string
+		runErr error
+		want   string
+		forbid []string
+	}{
+		{
+			name:   "telegram usage limit",
+			chName: "telegram-main",
+			chType: channels.TypeTelegram,
+			runErr: usageErr,
+			want:   rateLimit,
+			forbid: []string{secret, "usage_limit_reached", "api_key", "openai-codex"},
+		},
+		{
+			name:   "telegram panic hides stack",
+			chName: "telegram-main",
+			chType: channels.TypeTelegram,
+			runErr: panicErr,
+			want:   generic,
+			forbid: []string{"goroutine", "key.json", ".goclaw/secrets", "invalid memory address"},
+		},
+		{
+			name:   "ws gets the same sanitized usage limit text",
+			chName: "dashboard",
+			chType: "ws",
+			runErr: usageErr,
+			want:   rateLimit,
+			forbid: []string{secret, "usage_limit_reached", "api_key"},
+		},
+		{
+			name:   "cancelled telegram run stays silent",
+			chName: "telegram-main",
+			chType: channels.TypeTelegram,
+			runErr: context.Canceled,
+			want:   "",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := publishScheduledRunFailure(t, tc.chName, tc.chType, tc.runErr)
+			if got.Content != tc.want {
+				t.Fatalf("outbound content = %q, want %q", got.Content, tc.want)
+			}
+			for _, leak := range tc.forbid {
+				if strings.Contains(got.Content, leak) {
+					t.Fatalf("outbound leaked %q in %q", leak, got.Content)
+				}
+			}
+			if got.Channel != tc.chName || got.ChatID != "chat-1" {
+				t.Fatalf("outbound route = %s/%s, want %s/chat-1", got.Channel, got.ChatID, tc.chName)
+			}
+		})
+	}
+}
+
+// publishScheduledRunFailure runs one inbound message whose agent run returns runErr
+// and returns the outbound the consumer published.
+func publishScheduledRunFailure(t *testing.T, channelName, channelType string, runErr error) bus.OutboundMessage {
+	t.Helper()
+
+	msgBus := bus.New()
+	channelMgr := channels.NewManager(msgBus)
+	channelMgr.RegisterChannel(channelName, consumerTestChannel{
+		name:        channelName,
+		channelType: channelType,
+		running:     true,
+	})
+
+	agents := agent.NewRouter()
+	// Get is tenant-scoped (master tenant when the inbound has no tenant), so a
+	// bare Register key never matches. Resolve the fixture the same way production does.
+	agents.SetResolver(func(_ context.Context, agentID string) (agent.Agent, error) {
+		if agentID != "kerf" {
+			return nil, errors.New("agent not found: " + agentID)
+		}
+		return deliveryRuntimeTestAgent{
+			id:           "kerf",
+			model:        "gpt-test",
+			providerName: "openai-codex",
+		}, nil
+	})
+
+	sched := scheduler.NewScheduler(
+		scheduler.DefaultLanes(),
+		scheduler.QueueConfig{
+			Mode:          scheduler.QueueModeQueue,
+			Cap:           4,
+			Drop:          scheduler.DropOld,
+			MaxConcurrent: 1,
+		},
+		func(context.Context, agent.RunRequest) (*agent.RunResult, error) {
+			return nil, runErr
+		},
+	)
+	deps := &ConsumerDeps{
+		Cfg:        &config.Config{},
+		Agents:     agents,
+		Sched:      sched,
+		ChannelMgr: channelMgr,
+		MsgBus:     msgBus,
+		SessStore:  nopConsumerSessionStore{},
+	}
+	defer func() {
+		deps.BgWg.Wait()
+		sched.Stop()
+	}()
+
+	processNormalMessage(context.Background(), bus.InboundMessage{
+		Channel:  channelName,
+		SenderID: "user-1",
+		ChatID:   "chat-1",
+		Content:  "hello",
+		PeerKind: string(sessions.PeerDirect),
+		AgentID:  "kerf",
+	}, deps)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	got, ok := msgBus.SubscribeOutbound(ctx)
+	if !ok {
+		t.Fatal("expected outbound message from failed run")
+	}
+	return got
+}
+
+// nopConsumerSessionStore satisfies the session metadata write on the inbound
+// path. processNormalMessage only calls SetSessionMetadata before scheduling.
+type nopConsumerSessionStore struct {
+	store.SessionStore
+}
+
+func (nopConsumerSessionStore) SetSessionMetadata(context.Context, string, map[string]string) {}
 
 type consumerTestChannel struct {
 	name        string

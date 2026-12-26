@@ -1,49 +1,61 @@
 package cmd
 
 import (
+	"errors"
+	"strings"
 	"testing"
-
-	"github.com/nextlevelbuilder/goclaw/internal/channels"
 )
 
-// TestIsExternalChannel ensures the whitelist matches actual channel type
-// constants — a mismatch here silently leaks internal error strings to end
-// users (e.g. "zalo" vs "zalo_oa"/"zalo_personal"). Always compare against
-// channels.Type* constants, never string literals.
-func TestIsExternalChannel(t *testing.T) {
+func TestFormatAgentErrorHidesProviderPayload(t *testing.T) {
 	t.Parallel()
 
+	const secret = "sk-live-SECRETVALUE"
 	cases := []struct {
-		name        string
-		channelType string
-		want        bool
+		name   string
+		err    error
+		want   string
+		forbid []string
 	}{
-		// Public-facing platforms — errors must be suppressed.
-		{"facebook", channels.TypeFacebook, true},
-		{"telegram", channels.TypeTelegram, true},
-		{"discord", channels.TypeDiscord, true},
-		{"feishu", channels.TypeFeishu, true},
-		{"whatsapp", channels.TypeWhatsApp, true},
-		{"zalo_oa", channels.TypeZaloOA, true},
-		{"zalo_personal", channels.TypeZaloPersonal, true},
-		{"pancake", channels.TypePancake, true},
-		{"slack", channels.TypeSlack, true},
-		{"mattermost", channels.TypeMattermost, true},
-
-		// Internal / unknown channel types — errors must still surface.
-		{"ws", "ws", false},
-		{"empty", "", false},
-		{"unknown", "myplatform", false},
-		// "line" is a Pancake sub-platform, not a top-level channel type.
-		{"line_not_top_level", "line", false},
-		// Legacy short "zalo" string must NOT match — real constants are zalo_oa / zalo_personal.
-		{"zalo_short_form", "zalo", false},
+		{
+			name:   "usage limit type without http status",
+			err:    errors.New(`llm call: openai-codex: {"type":"usage_limit_reached","api_key":"` + secret + `"}`),
+			want:   "⚠️ API rate limit reached. Please try again later.",
+			forbid: []string{secret, "usage_limit_reached", "api_key", "openai-codex", "{"},
+		},
+		{
+			name:   "http 429 payload",
+			err:    errors.New(`HTTP 429: {"error":{"message":"slow down","token":"` + secret + `"}}`),
+			want:   "⚠️ API rate limit reached. Please try again later.",
+			forbid: []string{secret, "slow down", "{"},
+		},
+		{
+			name: "timeout before context-overflow heuristic",
+			err:  errors.New("context deadline exceeded"),
+			want: "⚠️ Request timed out. Please try again.",
+		},
+		{
+			name: "overloaded",
+			err:  errors.New("provider overloaded"),
+			want: "⚠️ The AI service is temporarily overloaded. Please try again in a moment.",
+		},
+		{
+			name:   "panic stack",
+			err:    errors.New("run panic: runtime error: invalid memory address\ngoroutine 1 [running]:\nmain.main()\n\t/home/ops/.goclaw/secrets/key.json:12"),
+			want:   "⚠️ Sorry, something went wrong processing your message. Please try again.",
+			forbid: []string{"goroutine", "key.json", "invalid memory address"},
+		},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := isExternalChannel(tc.channelType); got != tc.want {
-				t.Fatalf("isExternalChannel(%q) = %v, want %v", tc.channelType, got, tc.want)
+			got := formatAgentError(tc.err)
+			if got != tc.want {
+				t.Fatalf("formatAgentError() = %q, want %q", got, tc.want)
+			}
+			for _, leak := range tc.forbid {
+				if strings.Contains(got, leak) {
+					t.Fatalf("formatAgentError leaked %q in %q", leak, got)
+				}
 			}
 		})
 	}
