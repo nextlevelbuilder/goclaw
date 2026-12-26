@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/nextlevelbuilder/goclaw/internal/audio"
@@ -45,7 +46,7 @@ func NewProvider(cfg Config) *Provider {
 	p := &Provider{
 		apiKey:    cfg.APIKey,
 		groupID:   cfg.GroupID,
-		apiBase:   cfg.APIBase,
+		apiBase:   strings.TrimRight(cfg.APIBase, "/"),
 		model:     cfg.Model,
 		voiceID:   cfg.VoiceID,
 		timeoutMs: cfg.TimeoutMs,

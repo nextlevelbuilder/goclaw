@@ -93,6 +93,28 @@ func TestCharacterization_MiniMax_DefaultOpts(t *testing.T) {
 	}
 }
 
+func TestSynthesize_TrailingSlashAPIBase(t *testing.T) {
+	for _, suffix := range []string{"/", "///"} {
+		t.Run(suffix, func(t *testing.T) {
+			var gotPath string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				gotPath = r.URL.Path
+				w.Header().Set("Content-Type", "application/json")
+				w.Write([]byte(`{"base_resp":{"status_code":0,"status_msg":"ok"},"data":{"audio":"deadbeef"}}`))
+			}))
+			defer srv.Close()
+
+			p := minimax.NewProvider(minimax.Config{APIKey: "test-key", GroupID: "grp1", APIBase: srv.URL + suffix})
+			if _, err := p.Synthesize(t.Context(), "hello", audio.TTSOptions{}); err != nil {
+				t.Fatalf("Synthesize failed: %v", err)
+			}
+			if gotPath != "/t2a_v2" {
+				t.Errorf("path: got %q, want /t2a_v2", gotPath)
+			}
+		})
+	}
+}
+
 // TestCharacterization_MiniMax_OpusFormat verifies the format override flows
 // through to audio_setting.format.
 func TestCharacterization_MiniMax_OpusFormat(t *testing.T) {

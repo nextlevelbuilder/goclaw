@@ -33,6 +33,7 @@ type VoiceLister struct {
 
 // NewVoiceLister creates a VoiceLister for the given tenant credentials.
 func NewVoiceLister(apiKey, apiBase string, timeoutMs int, tenantID uuid.UUID) *VoiceLister {
+	apiBase = strings.TrimRight(apiBase, "/")
 	if apiBase == "" {
 		apiBase = "https://api.minimax.io/v1"
 	}
