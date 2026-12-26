@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"fmt"
+	stdhtml "html"
 	"io"
 	"net/http"
 	"net/url"
@@ -70,16 +71,12 @@ func extractDDGResults(html string, count int) ([]searchResult, error) {
 		rawURL := linkMatches[i][1]
 		title := strings.TrimSpace(htmlTagRe.ReplaceAllString(linkMatches[i][2], ""))
 
-		// DDG wraps URLs with redirect — extract real URL from uddg= param
+		// DDG wraps URLs with redirect — extract real URL from uddg= param.
+		// Split the query before decoding it: the target's own "&" arrives as %26.
 		if strings.Contains(rawURL, "uddg=") {
-			if u, err := url.QueryUnescape(rawURL); err == nil {
-				if _, after, ok := strings.Cut(u, "uddg="); ok {
-					extracted := after
-					// uddg value may have trailing &params
-					if ampIdx := strings.Index(extracted, "&"); ampIdx != -1 {
-						extracted = extracted[:ampIdx]
-					}
-					rawURL = extracted
+			if u, err := url.Parse(stdhtml.UnescapeString(rawURL)); err == nil {
+				if target := u.Query().Get("uddg"); target != "" {
+					rawURL = target
 				}
 			}
 		}
