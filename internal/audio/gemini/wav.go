@@ -1,6 +1,6 @@
-// Package gemini implements Google Gemini TTS via generateContent API.
-// Gemini returns base64 PCM 16-bit signed little-endian 24kHz mono; this
-// package wraps it in a 44-byte RIFF/WAV header so browsers can play it.
+// Package gemini implements Google Gemini TTS via the Interactions API (3.8
+// models) and generateContent (legacy preview models). generateContent returns
+// base64 PCM 16-bit signed little-endian 24kHz mono; this package wraps it in a 44-byte RIFF/WAV header so browsers can play it.
 package gemini
 
 import "encoding/binary"

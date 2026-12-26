@@ -14,7 +14,7 @@ import (
 )
 
 // DefaultTextPrefix is the inline style directive prepended to user text
-// for every Gemini TTS single-voice request. Gemini TTS preview models do not
+// for every generateContent single-voice request. The preview TTS models do not
 // accept systemInstruction; inline prefix is the ONLY supported style control.
 // See research/researcher-01-gemini-tts-api.md Q1,Q3.
 const DefaultTextPrefix = "Speak naturally: "
@@ -37,7 +37,7 @@ type Config struct {
 	APIKey    string
 	APIBase   string // custom endpoint (optional); must pass validateProviderURL
 	Voice     string // default "Kore"
-	Model     string // default "gemini-3.1-flash-tts-preview"
+	Model     string // default "gemini-3.8-flash-tts"
 	TimeoutMs int    // default 120000
 }
 
@@ -64,7 +64,8 @@ func NewProvider(cfg Config) *Provider {
 // Name returns the stable provider identifier.
 func (p *Provider) Name() string { return "gemini" }
 
-// Synthesize converts text to WAV audio via the Gemini generateContent API.
+// Synthesize converts text to WAV audio via the Gemini API: Interactions for the
+// 3.8 models, generateContent for the legacy preview models.
 // When opts.Speakers is non-empty, multi-speaker mode is used; otherwise single-voice.
 // MUST NOT mutate opts.Params or opts.Speakers — reads only.
 func (p *Provider) Synthesize(ctx context.Context, text string, opts audio.TTSOptions) (*audio.SynthResult, error) {
@@ -120,6 +121,10 @@ func (p *Provider) Synthesize(ctx context.Context, text string, opts audio.TTSOp
 				},
 			},
 		}
+	}
+
+	if usesInteractionsAPI(model) {
+		return p.synthesizeInteraction(ctx, model, voice, text, opts)
 	}
 
 	// Per Gemini generateContent spec, speechConfig is NESTED under
@@ -204,26 +209,13 @@ const retryBackoff = 500 * time.Millisecond
 // (wrapped with a descriptive message) when finishReason indicates a flaky
 // no-audio outcome that the caller may want to retry.
 func (p *Provider) requestAudio(ctx context.Context, model string, bodyBytes []byte) (*audio.SynthResult, error) {
-	respBytes, status, err := p.c.post(ctx, model, bodyBytes)
+	respBytes, status, err := p.c.post(ctx, buildURL(p.c.apiBase, model), bodyBytes)
 	if err != nil {
 		return nil, err
 	}
 
-	switch status {
-	case http.StatusUnauthorized:
-		return nil, fmt.Errorf("gemini: auth error (401) — check api key")
-	case http.StatusTooManyRequests:
-		return nil, fmt.Errorf("gemini: rate limit exceeded (429)")
-	}
-	if isTextOnlyError(status, respBytes) {
-		snippet := string(respBytes)
-		if len(snippet) > 200 {
-			snippet = snippet[:200] + "…"
-		}
-		return nil, fmt.Errorf("%w: %s", ErrTextOnlyResponse, snippet)
-	}
-	if status != http.StatusOK {
-		return nil, fmt.Errorf("gemini: unexpected status %d: %s", status, string(respBytes))
+	if err := checkStatus(status, respBytes); err != nil {
+		return nil, err
 	}
 
 	// Parse response: candidates[0].content.parts[0].inlineData.data (base64 PCM).
@@ -302,6 +294,27 @@ func (p *Provider) requestAudio(ctx context.Context, model string, bodyBytes []b
 		Extension: "wav",
 		MimeType:  "audio/wav",
 	}, nil
+}
+
+// checkStatus maps a non-200 Gemini response to an error.
+func checkStatus(status int, respBytes []byte) error {
+	switch status {
+	case http.StatusUnauthorized:
+		return fmt.Errorf("gemini: auth error (401) — check api key")
+	case http.StatusTooManyRequests:
+		return fmt.Errorf("gemini: rate limit exceeded (429)")
+	}
+	if isTextOnlyError(status, respBytes) {
+		snippet := string(respBytes)
+		if len(snippet) > 200 {
+			snippet = snippet[:200] + "…"
+		}
+		return fmt.Errorf("%w: %s", ErrTextOnlyResponse, snippet)
+	}
+	if status != http.StatusOK {
+		return fmt.Errorf("gemini: unexpected status %d: %s", status, string(respBytes))
+	}
+	return nil
 }
 
 // resolveGeminiFloatExplicit returns (value, true) only when the key is explicitly

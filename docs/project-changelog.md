@@ -4,6 +4,18 @@ Significant changes, features, and fixes in reverse chronological order.
 
 ---
 
+## 2026-12-23
+
+### Gemini 3.8 TTS via the Interactions API
+
+**Features**
+
+- Added `gemini-3.8-flash-tts` (new default) and `gemini-3.8-flash-lite-tts`,
+  served by the Interactions API. The older Gemini TTS models keep using
+  `generateContent` until Google shuts them down (2027-01-30).
+
+---
+
 ## 2026-11-04
 
 ### ChatGPT Subscription (OAuth) model catalog refresh

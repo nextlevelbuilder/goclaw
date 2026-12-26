@@ -96,6 +96,8 @@ export const PROVIDER_MODEL_CATALOG: Record<TtsProviderId, TtsModelOption[]> = {
     { value: "speech-01-turbo", label: "Speech-01 Turbo" },
   ],
   gemini: [
+    { value: "gemini-3.8-flash-tts", label: "Gemini 3.8 Flash TTS" },
+    { value: "gemini-3.8-flash-lite-tts", label: "Gemini 3.8 Flash-Lite TTS" },
     { value: "gemini-3.1-flash-tts-preview", label: "Gemini 3.1 Flash TTS (preview)" },
     { value: "gemini-2.5-flash-preview-tts", label: "Gemini 2.5 Flash TTS (preview)" },
     { value: "gemini-2.5-pro-preview-tts", label: "Gemini 2.5 Pro TTS (preview)" },

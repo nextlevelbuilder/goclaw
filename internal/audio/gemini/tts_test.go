@@ -14,6 +14,9 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/audio"
 )
 
+// legacyModel is served by generateContent, the path these tests cover.
+const legacyModel = "gemini-3.1-flash-tts-preview"
+
 // geminiResponseWith builds a minimal Gemini generateContent response
 // wrapping the given base64-encoded data string.
 func geminiResponseWith(b64data string) []byte {
@@ -137,7 +140,7 @@ func TestSynthesize_MultiSpeaker_RequestShape(t *testing.T) {
 	b64 := base64.StdEncoding.EncodeToString(pcm)
 	srv, cap := newMockServer(t, http.StatusOK, geminiResponseWith(b64))
 
-	p := NewProvider(Config{APIKey: "k", APIBase: srv.URL})
+	p := NewProvider(Config{APIKey: "k", APIBase: srv.URL, Model: legacyModel})
 	opts := audio.TTSOptions{
 		Speakers: []audio.SpeakerVoice{
 			{Speaker: "Joe", VoiceID: "Kore"},
@@ -198,7 +201,7 @@ func TestSynthesize_DoesNotMutateCallerOpts(t *testing.T) {
 	b64 := base64.StdEncoding.EncodeToString(pcm)
 	srv, _ := newMockServer(t, http.StatusOK, geminiResponseWith(b64))
 
-	p := NewProvider(Config{APIKey: "k", APIBase: srv.URL})
+	p := NewProvider(Config{APIKey: "k", APIBase: srv.URL, Model: legacyModel})
 
 	originalParams := map[string]any{"foo": "bar"}
 	originalSpeakers := []audio.SpeakerVoice{{Speaker: "A", VoiceID: "Kore"}}
@@ -225,7 +228,7 @@ func TestSynthesize_DoesNotMutateCallerOpts(t *testing.T) {
 // TestSynthesize_AuthError verifies 401 produces an auth-related error.
 func TestSynthesize_AuthError(t *testing.T) {
 	srv, _ := newMockServer(t, http.StatusUnauthorized, []byte(`{"error":"unauthorized"}`))
-	p := NewProvider(Config{APIKey: "bad", APIBase: srv.URL})
+	p := NewProvider(Config{APIKey: "bad", APIBase: srv.URL, Model: legacyModel})
 	_, err := p.Synthesize(context.Background(), "test", audio.TTSOptions{})
 	if err == nil {
 		t.Fatal("expected error for 401")
@@ -238,7 +241,7 @@ func TestSynthesize_AuthError(t *testing.T) {
 // TestSynthesize_RateLimitError verifies 429 produces an error.
 func TestSynthesize_RateLimitError(t *testing.T) {
 	srv, _ := newMockServer(t, http.StatusTooManyRequests, []byte(`{"error":"rate limit"}`))
-	p := NewProvider(Config{APIKey: "k", APIBase: srv.URL})
+	p := NewProvider(Config{APIKey: "k", APIBase: srv.URL, Model: legacyModel})
 	_, err := p.Synthesize(context.Background(), "test", audio.TTSOptions{})
 	if err == nil {
 		t.Fatal("expected error for 429")
@@ -250,7 +253,7 @@ func TestSynthesize_RateLimitError(t *testing.T) {
 func TestSynthesize_MalformedResponse_TextOnly(t *testing.T) {
 	body := []byte(`{"candidates":[{"content":{"parts":[{"text":"no audio here"}]}}]}`)
 	srv, _ := newMockServer(t, http.StatusOK, body)
-	p := NewProvider(Config{APIKey: "k", APIBase: srv.URL})
+	p := NewProvider(Config{APIKey: "k", APIBase: srv.URL, Model: legacyModel})
 	_, err := p.Synthesize(context.Background(), "test", audio.TTSOptions{})
 	if err == nil {
 		t.Fatal("expected error for text-only response")
@@ -267,7 +270,7 @@ func TestSynthesize_MalformedResponse_TextOnly(t *testing.T) {
 func TestSynthesize_PromptBlocked(t *testing.T) {
 	body := []byte(`{"promptFeedback":{"blockReason":"SAFETY"}}`)
 	srv, _ := newMockServer(t, http.StatusOK, body)
-	p := NewProvider(Config{APIKey: "k", APIBase: srv.URL})
+	p := NewProvider(Config{APIKey: "k", APIBase: srv.URL, Model: legacyModel})
 	_, err := p.Synthesize(context.Background(), "test", audio.TTSOptions{})
 	if err == nil {
 		t.Fatal("expected error for blocked prompt")
@@ -298,7 +301,7 @@ func TestSynthesize_RetriesOnFinishReasonOTHER(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	p := NewProvider(Config{APIKey: "k", APIBase: srv.URL})
+	p := NewProvider(Config{APIKey: "k", APIBase: srv.URL, Model: legacyModel})
 	r, err := p.Synthesize(context.Background(), "test", audio.TTSOptions{})
 	if err != nil {
 		t.Fatalf("Synthesize: %v", err)
@@ -323,7 +326,7 @@ func TestSynthesize_RetriesOnceMax(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	p := NewProvider(Config{APIKey: "k", APIBase: srv.URL})
+	p := NewProvider(Config{APIKey: "k", APIBase: srv.URL, Model: legacyModel})
 	_, err := p.Synthesize(context.Background(), "test", audio.TTSOptions{})
 	if err == nil {
 		t.Fatal("expected error after exhausting retries")
@@ -341,7 +344,7 @@ func TestSynthesize_RetriesOnceMax(t *testing.T) {
 func TestSynthesize_FinishReasonNonStop(t *testing.T) {
 	body := []byte(`{"candidates":[{"finishReason":"PROHIBITED_CONTENT","content":{"parts":[]}}]}`)
 	srv, _ := newMockServer(t, http.StatusOK, body)
-	p := NewProvider(Config{APIKey: "k", APIBase: srv.URL})
+	p := NewProvider(Config{APIKey: "k", APIBase: srv.URL, Model: legacyModel})
 	_, err := p.Synthesize(context.Background(), "test", audio.TTSOptions{})
 	if err == nil {
 		t.Fatal("expected error for non-STOP finishReason")
@@ -358,7 +361,7 @@ func TestSynthesize_LeadingTextThenAudio(t *testing.T) {
 	b64 := base64.StdEncoding.EncodeToString(pcm)
 	body := []byte(`{"candidates":[{"content":{"parts":[{"text":"reading aloud"},{"inlineData":{"data":"` + b64 + `"}}]}}]}`)
 	srv, _ := newMockServer(t, http.StatusOK, body)
-	p := NewProvider(Config{APIKey: "k", APIBase: srv.URL})
+	p := NewProvider(Config{APIKey: "k", APIBase: srv.URL, Model: legacyModel})
 	r, err := p.Synthesize(context.Background(), "test", audio.TTSOptions{})
 	if err != nil {
 		t.Fatalf("Synthesize: %v", err)
@@ -372,7 +375,7 @@ func TestSynthesize_LeadingTextThenAudio(t *testing.T) {
 func TestSynthesize_BadBase64(t *testing.T) {
 	body := geminiResponseWith("!!not-valid-base64!!")
 	srv, _ := newMockServer(t, http.StatusOK, body)
-	p := NewProvider(Config{APIKey: "k", APIBase: srv.URL})
+	p := NewProvider(Config{APIKey: "k", APIBase: srv.URL, Model: legacyModel})
 	_, err := p.Synthesize(context.Background(), "test", audio.TTSOptions{})
 	if err == nil {
 		t.Fatal("expected base64 decode error")
@@ -386,7 +389,7 @@ func TestSynthesize_PrependsInlinePrefix(t *testing.T) {
 	b64 := base64.StdEncoding.EncodeToString(pcm)
 	srv, cap := newMockServer(t, http.StatusOK, geminiResponseWith(b64))
 
-	p := NewProvider(Config{APIKey: "k", APIBase: srv.URL})
+	p := NewProvider(Config{APIKey: "k", APIBase: srv.URL, Model: legacyModel})
 	if _, err := p.Synthesize(context.Background(), "hello", audio.TTSOptions{}); err != nil {
 		t.Fatalf("Synthesize error: %v", err)
 	}
@@ -427,7 +430,7 @@ func TestBuildStyledText(t *testing.T) {
 func TestSynthesize_Returns_ErrTextOnlyResponse_On400(t *testing.T) {
 	body := []byte(`{"error":{"message":"The model returned text when audio was expected","code":400}}`)
 	srv, _ := newMockServer(t, http.StatusBadRequest, body)
-	p := NewProvider(Config{APIKey: "k", APIBase: srv.URL})
+	p := NewProvider(Config{APIKey: "k", APIBase: srv.URL, Model: legacyModel})
 	_, err := p.Synthesize(context.Background(), "x", audio.TTSOptions{})
 	if err == nil {
 		t.Fatal("expected error")
@@ -462,7 +465,7 @@ func TestSynthesize_Retries_With_StrongerPrefix_On_TextOnly400(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	p := NewProvider(Config{APIKey: "k", APIBase: srv.URL})
+	p := NewProvider(Config{APIKey: "k", APIBase: srv.URL, Model: legacyModel})
 	_, err := p.Synthesize(context.Background(), "hello", audio.TTSOptions{})
 	if err != nil {
 		t.Fatalf("Synthesize: %v", err)
@@ -526,7 +529,7 @@ func TestIsTextOnlyError(t *testing.T) {
 func TestSynthesize_Generic400_Unchanged(t *testing.T) {
 	body := []byte(`{"error":{"message":"invalid voice name"}}`)
 	srv, _ := newMockServer(t, http.StatusBadRequest, body)
-	p := NewProvider(Config{APIKey: "k", APIBase: srv.URL})
+	p := NewProvider(Config{APIKey: "k", APIBase: srv.URL, Model: legacyModel})
 	_, err := p.Synthesize(context.Background(), "x", audio.TTSOptions{})
 	if err == nil {
 		t.Fatal("expected error")
@@ -560,7 +563,7 @@ func TestSynthesize_RetryRespectsContextCancel(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	p := NewProvider(Config{APIKey: "k", APIBase: srv.URL})
+	p := NewProvider(Config{APIKey: "k", APIBase: srv.URL, Model: legacyModel})
 	_, err := p.Synthesize(ctx, "x", audio.TTSOptions{})
 	if err == nil {
 		t.Fatal("expected error")
@@ -585,7 +588,7 @@ func TestSynthesize_MultiSpeaker_TextOnly_NotRetried(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	p := NewProvider(Config{APIKey: "k", APIBase: srv.URL})
+	p := NewProvider(Config{APIKey: "k", APIBase: srv.URL, Model: legacyModel})
 	opts := audio.TTSOptions{
 		Speakers: []audio.SpeakerVoice{
 			{Speaker: "Joe", VoiceID: "Kore"},
@@ -611,7 +614,7 @@ func TestSynthesize_MultiSpeaker_NoPrefix(t *testing.T) {
 	b64 := base64.StdEncoding.EncodeToString(pcm)
 	srv, cap := newMockServer(t, http.StatusOK, geminiResponseWith(b64))
 
-	p := NewProvider(Config{APIKey: "k", APIBase: srv.URL})
+	p := NewProvider(Config{APIKey: "k", APIBase: srv.URL, Model: legacyModel})
 	opts := audio.TTSOptions{
 		Speakers: []audio.SpeakerVoice{
 			{Speaker: "Joe", VoiceID: "Kore"},

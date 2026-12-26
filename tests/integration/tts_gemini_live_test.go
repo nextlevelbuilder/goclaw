@@ -13,7 +13,7 @@ import (
 )
 
 // TestGeminiLive_UpstreamContract verifies that the Gemini provider maintains
-// a valid contract with the real Google Generative AI API (preview endpoint).
+// a valid contract with the real Google Generative AI API (Interactions endpoint).
 //
 // This test is gated on GEMINI_API_KEY env var. It synthesizes a 50-character
 // text against the real API and validates the response structure and audio data.
@@ -36,7 +36,7 @@ func TestGeminiLive_UpstreamContract(t *testing.T) {
 		APIKey:  apiKey,
 		APIBase: "https://generativelanguage.googleapis.com",
 		Voice:   "Kore",
-		Model:   "gemini-2.0-flash-tts-preview",
+		Model:   "gemini-3.8-flash-tts",
 	})
 
 	ctx := context.Background()

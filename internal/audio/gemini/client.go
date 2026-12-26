@@ -12,7 +12,7 @@ import (
 
 const defaultAPIBase = "https://generativelanguage.googleapis.com"
 
-// client handles HTTP communication with the Gemini generateContent API.
+// client handles HTTP communication with the Gemini API.
 type client struct {
 	apiKey    string
 	apiBase   string
@@ -36,9 +36,13 @@ func buildURL(base, model string) string {
 	return base + "/v1beta/models/" + model + ":generateContent"
 }
 
-// post sends a JSON body to the Gemini API and returns the raw response bytes.
-func (c *client) post(ctx context.Context, model string, body []byte) ([]byte, int, error) {
-	url := buildURL(c.apiBase, model)
+// interactionsURL constructs the Interactions API endpoint URL.
+func interactionsURL(base string) string {
+	return strings.TrimRight(base, "/") + "/v1beta/interactions"
+}
+
+// post sends a JSON body to a Gemini API endpoint and returns the raw response bytes.
+func (c *client) post(ctx context.Context, url string, body []byte) ([]byte, int, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		return nil, 0, fmt.Errorf("gemini: create request: %w", err)
