@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nextlevelbuilder/goclaw/internal/bus"
@@ -41,15 +42,20 @@ var apiBase = "https://bot-api.zaloplatforms.com"
 // Channel connects to the Zalo OA Bot API.
 type Channel struct {
 	*channels.BaseChannel
-	token        string
-	dmPolicy     string
-	groupPolicy  string
-	mediaMaxMB   int
-	blockReply   *bool
-	chatBehavior *config.ChatBehaviorConfig
-	stopCh       chan struct{}
-	client       *http.Client
-	pollClient   *http.Client
+	token         string
+	webhookURL    string
+	webhookSecret string
+	dmPolicy      string
+	groupPolicy   string
+	mediaMaxMB    int
+	blockReply    *bool
+	chatBehavior  *config.ChatBehaviorConfig
+	stopCh        chan struct{}
+	stopOnce      sync.Once
+	client        *http.Client
+	pollClient    *http.Client
+	// webhookSecretRejected: webhook_url was set but the secret is unusable.
+	webhookSecretRejected bool
 	// pairingService, pairingDebounce are inherited from channels.BaseChannel.
 }
 
@@ -57,6 +63,14 @@ type Channel struct {
 func New(cfg config.ZaloConfig, msgBus *bus.MessageBus, pairingSvc store.PairingStore) (*Channel, error) {
 	if cfg.Token == "" {
 		return nil, fmt.Errorf("zalo token is required")
+	}
+
+	// An unusable secret must not stop instances that already had webhook_url
+	// saved while it was ignored: they keep polling.
+	webhookURL := strings.TrimSpace(cfg.WebhookURL)
+	secretRejected := webhookURL != "" && (len(cfg.WebhookSecret) < 8 || len(cfg.WebhookSecret) > 256)
+	if secretRejected {
+		webhookURL = ""
 	}
 
 	base := channels.NewBaseChannel("zalo", msgBus, cfg.AllowFrom)
@@ -79,19 +93,31 @@ func New(cfg config.ZaloConfig, msgBus *bus.MessageBus, pairingSvc store.Pairing
 	}
 
 	ch := &Channel{
-		BaseChannel:  base,
-		token:        cfg.Token,
-		dmPolicy:     dmPolicy,
-		groupPolicy:  groupPolicy,
-		mediaMaxMB:   mediaMax,
-		blockReply:   cfg.BlockReply,
-		chatBehavior: cfg.ChatBehavior,
-		stopCh:       make(chan struct{}),
-		client:       &http.Client{Timeout: 60 * time.Second},
-		pollClient:   &http.Client{Timeout: 0},
+		BaseChannel:   base,
+		token:         cfg.Token,
+		webhookURL:    webhookURL,
+		webhookSecret: cfg.WebhookSecret,
+		dmPolicy:      dmPolicy,
+		groupPolicy:   groupPolicy,
+		mediaMaxMB:    mediaMax,
+		blockReply:    cfg.BlockReply,
+		chatBehavior:  cfg.ChatBehavior,
+		stopCh:        make(chan struct{}),
+		client:        &http.Client{Timeout: 60 * time.Second},
+		pollClient:    &http.Client{Timeout: 0},
+
+		webhookSecretRejected: secretRejected,
 	}
 	ch.SetPairingService(pairingSvc)
 	return ch, nil
+}
+
+// WebhookHandler implements channels.WebhookChannel.
+func (c *Channel) WebhookHandler() (string, http.Handler) {
+	if c.webhookURL == "" {
+		return "", nil
+	}
+	return WebhookRouter().ClaimWebhookRoute()
 }
 
 // BlockReplyEnabled returns the per-channel block_reply override (nil = inherit gateway default).
@@ -100,16 +126,48 @@ func (c *Channel) BlockReplyEnabled() *bool { return c.blockReply }
 // ChatBehaviorConfig returns the per-channel chat_behavior override.
 func (c *Channel) ChatBehaviorConfig() *config.ChatBehaviorConfig { return c.chatBehavior }
 
-// Start begins polling for Zalo updates.
+// Start begins receiving Zalo updates in either webhook or polling mode.
 func (c *Channel) Start(ctx context.Context) error {
-	slog.Info("starting zalo bot (polling mode)")
-
 	// Validate token
 	info, err := c.getMe()
 	if err != nil {
 		return fmt.Errorf("zalo getMe failed: %w", err)
 	}
 	slog.Info("zalo bot connected", "bot_id", info.ID, "bot_name", info.Name)
+
+	if c.webhookURL != "" {
+		fullURL := strings.TrimRight(c.webhookURL, "/") + WebhookPathPrefix + c.Name()
+		slog.Info("starting zalo bot (webhook mode)", "instance", c.Name(), "webhook_url", fullURL)
+
+		WebhookRouter().Register(c.Name(), c)
+		res, err := c.setWebhook(fullURL, c.webhookSecret)
+		if err != nil {
+			WebhookRouter().Unregister(c.Name(), c)
+			return fmt.Errorf("zalo setWebhook failed: %w", err)
+		}
+		if res != nil && res.Verification != nil && !res.Verification.OK {
+			detail := res.Verification.detail()
+			slog.Warn("zalo setWebhook verification failed",
+				"instance", c.Name(),
+				"outcome", res.Verification.Outcome,
+				"status_code", res.Verification.StatusCode,
+				"hint", res.Verification.Hint,
+				"detail", detail,
+			)
+			c.MarkFailed("Zalo webhook verification failed", detail, channels.ChannelFailureKindNetwork, true)
+		}
+
+		c.SetRunning(true)
+		return nil
+	}
+
+	if c.webhookSecretRejected {
+		slog.Warn("zalo webhook_url ignored: webhook_secret must be between 8 and 256 bytes, falling back to polling", "instance", c.Name())
+	}
+	slog.Info("starting zalo bot (polling mode)", "instance", c.Name())
+	if err := c.deleteWebhook(); err != nil {
+		slog.Warn("zalo deleteWebhook failed (continuing with polling)", "instance", c.Name(), "error", err)
+	}
 
 	c.SetRunning(true)
 
@@ -120,8 +178,11 @@ func (c *Channel) Start(ctx context.Context) error {
 
 // Stop shuts down the Zalo bot.
 func (c *Channel) Stop(_ context.Context) error {
-	slog.Info("stopping zalo bot")
-	close(c.stopCh)
+	slog.Info("stopping zalo bot", "instance", c.Name())
+	if c.webhookURL != "" {
+		WebhookRouter().Unregister(c.Name(), c)
+	}
+	c.stopOnce.Do(func() { close(c.stopCh) })
 	c.SetRunning(false)
 	return nil
 }
@@ -530,6 +591,40 @@ type zaloUpdate struct {
 	Message   *zaloMessage `json:"message,omitempty"`
 }
 
+type zaloWebhookVerification struct {
+	OK         bool   `json:"ok"`
+	Outcome    string `json:"outcome,omitempty"`
+	Hint       string `json:"hint,omitempty"`
+	StatusCode int    `json:"status_code,omitempty"`
+	Message    string `json:"message,omitempty"`
+}
+
+func (v *zaloWebhookVerification) detail() string {
+	if v == nil {
+		return ""
+	}
+	var parts []string
+	if v.Outcome != "" {
+		parts = append(parts, v.Outcome)
+	}
+	if v.StatusCode != 0 {
+		parts = append(parts, fmt.Sprintf("status=%d", v.StatusCode))
+	}
+	if v.Hint != "" {
+		parts = append(parts, v.Hint)
+	}
+	if v.Message != "" {
+		parts = append(parts, v.Message)
+	}
+	return strings.Join(parts, ": ")
+}
+
+type zaloSetWebhookResult struct {
+	URL          string                   `json:"url,omitempty"`
+	UpdatedAt    int64                    `json:"updated_at,omitempty"`
+	Verification *zaloWebhookVerification `json:"verification,omitempty"`
+}
+
 func (c *Channel) callAPI(method string, body any) (json.RawMessage, error) {
 	return c.callAPIWith(context.Background(), c.client, method, body)
 }
@@ -611,6 +706,30 @@ func (c *Channel) getUpdates(timeout int) ([]zaloUpdate, error) {
 		return nil, nil
 	}
 	return []zaloUpdate{update}, nil
+}
+
+func (c *Channel) setWebhook(url, secretToken string) (*zaloSetWebhookResult, error) {
+	params := map[string]any{
+		"url":          url,
+		"secret_token": secretToken,
+	}
+	result, err := c.callAPI("setWebhook", params)
+	if err != nil {
+		return nil, err
+	}
+	if len(result) == 0 {
+		return nil, nil
+	}
+	var res zaloSetWebhookResult
+	if err := json.Unmarshal(result, &res); err != nil {
+		return nil, fmt.Errorf("unmarshal setWebhook result: %w", err)
+	}
+	return &res, nil
+}
+
+func (c *Channel) deleteWebhook() error {
+	_, err := c.callAPI("deleteWebhook", nil)
+	return err
 }
 
 func (c *Channel) sendMessage(chatID, text string) error {
