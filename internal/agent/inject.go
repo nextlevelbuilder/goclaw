@@ -52,8 +52,8 @@ func (l *Loop) processInjectedMessage(injected InjectedMessage, emitRun func(Age
 	if maxChars <= 0 {
 		maxChars = config.DefaultMaxMessageChars
 	}
-	if len(content) > maxChars {
-		content = content[:maxChars] + "\n[Message truncated]"
+	if truncated, ok := truncateRunes(content, maxChars); ok {
+		content = truncated + "\n[Message truncated]"
 	}
 
 	// Wrap with context hint so LLM knows this is a mid-run follow-up
@@ -100,10 +100,33 @@ func (l *Loop) drainInjectChannel(ch <-chan InjectedMessage, emitRun func(AgentE
 	}
 }
 
+// truncateRunes truncates s to at most maxRunes Unicode runes without splitting
+// multi-byte UTF-8 sequences. Returns the (possibly truncated) string and whether
+// truncation occurred.
+func truncateRunes(s string, maxRunes int) (string, bool) {
+	if maxRunes <= 0 {
+		if s == "" {
+			return "", false
+		}
+		return "", true
+	}
+	if len(s) <= maxRunes {
+		return s, false
+	}
+	count := 0
+	for i := range s {
+		if count == maxRunes {
+			return s[:i], true
+		}
+		count++
+	}
+	return s, false
+}
+
 // truncateForLog truncates a string for log/event payloads.
 func truncateForLog(s string, maxLen int) string {
-	if len(s) <= maxLen {
-		return s
+	if truncated, ok := truncateRunes(s, maxLen); ok {
+		return truncated + "..."
 	}
-	return s[:maxLen] + "..."
+	return s
 }

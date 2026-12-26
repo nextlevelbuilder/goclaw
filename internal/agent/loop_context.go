@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -421,9 +422,9 @@ func (l *Loop) injectContext(ctx context.Context, req *RunRequest) (contextSetup
 	if maxChars <= 0 {
 		maxChars = config.DefaultMaxMessageChars
 	}
-	if len(req.Message) > maxChars {
-		originalLen := len(req.Message)
-		req.Message = req.Message[:maxChars] +
+	if truncated, ok := truncateRunes(req.Message, maxChars); ok {
+		originalLen := utf8.RuneCountInString(req.Message)
+		req.Message = truncated +
 			fmt.Sprintf("\n\n[System: Message was truncated from %d to %d characters due to size limit. "+
 				"Please ask the user to send shorter messages or use the read_file tool for large content.]",
 				originalLen, maxChars)

@@ -319,10 +319,7 @@ func (l *Loop) recordSkillUsageFromTool(ctx context.Context, req *RunRequest, tc
 	reason := ""
 	if result != nil && result.IsError {
 		status = store.SkillUsageStatusFailed
-		reason = strings.TrimSpace(result.ForLLM)
-		if len(reason) > 500 {
-			reason = reason[:500]
-		}
+		reason, _ = truncateRunes(strings.TrimSpace(result.ForLLM), 500)
 	}
 	l.recordSkillUsage(ctx, req, name, tc.ID, "use_skill", status, reason, duration)
 }
