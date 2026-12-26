@@ -292,6 +292,7 @@ func (h *SecureCLIHandler) handleUpdate(w http.ResponseWriter, r *http.Request) 
 	}
 
 	tools.ResetCredentialScrubValues() // clear stale scrub values
+	tools.ResetGitHubAppTokenCache()
 	emitAudit(h.msgBus, r, "secure_cli.updated", "secure_cli", id.String())
 	h.emitCacheInvalidate(id.String())
 	writeJSON(w, http.StatusOK, map[string]string{"status": "updated"})
@@ -312,6 +313,7 @@ func (h *SecureCLIHandler) handleDelete(w http.ResponseWriter, r *http.Request) 
 	}
 
 	tools.ResetCredentialScrubValues() // clear stale scrub values
+	tools.ResetGitHubAppTokenCache()
 	emitAudit(h.msgBus, r, "secure_cli.deleted", "secure_cli", id.String())
 	h.emitCacheInvalidate(id.String())
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})

@@ -17,42 +17,57 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 
-export type GitCredentialType = "env" | "pat" | "ssh_key";
+export type GitCredentialType = "env" | "pat" | "ssh_key" | "github_app";
 
 export interface CliCredentialGitFieldsProps {
   type: GitCredentialType;
   onTypeChange: (t: GitCredentialType) => void;
+  /** Optional subset of credential types to expose (defaults to all git types). */
+  allowedTypes?: GitCredentialType[];
   hostScope: string;
   onHostScopeChange: (v: string) => void;
   token: string;
   onTokenChange: (v: string) => void;
   privateKey: string;
   onPrivateKeyChange: (v: string) => void;
+  appId?: string;
+  onAppIdChange?: (v: string) => void;
+  installationId?: string;
+  onInstallationIdChange?: (v: string) => void;
   /** Backend error_key for inline display (e.g. "git.cred_ssh_passphrase_unsupported"). */
   errorKey?: string;
   /** True iff the row already exists and the user is editing — show "secret set" placeholder. */
   hasExistingSecret?: boolean;
 }
 
+const DEFAULT_TYPES: GitCredentialType[] = ["env", "pat", "ssh_key", "github_app"];
+
 export function CliCredentialGitFields({
   type,
   onTypeChange,
+  allowedTypes = DEFAULT_TYPES,
   hostScope,
   onHostScopeChange,
   token,
   onTokenChange,
   privateKey,
   onPrivateKeyChange,
+  appId = "",
+  onAppIdChange,
+  installationId = "",
+  onInstallationIdChange,
   errorKey,
   hasExistingSecret,
 }: CliCredentialGitFieldsProps) {
   const { t } = useTranslation("cli-credentials");
 
   // Reset all secret state on type switch — prevents a token pasted under
-  // "PAT" from being submitted when the user later flips to "SSH key".
+  // "PAT" from being submitted when the user later flips to "SSH key" or "GitHub App".
   useEffect(() => {
     onTokenChange("");
     onPrivateKeyChange("");
+    onAppIdChange?.("");
+    onInstallationIdChange?.("");
     // intentionally only depend on `type` — the setters are stable across renders
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [type]);
@@ -61,6 +76,13 @@ export function CliCredentialGitFields({
   const sshKeyError = errorKey === "git.cred_ssh_key_invalid";
   const hostScopeError =
     errorKey === "git.cred_host_scope_required" || errorKey === "git.cred_host_scope_invalid";
+  const githubAppError =
+    errorKey === "git.cred_github_app_invalid" ||
+    errorKey === "git.cred_blob_missing_app_id" ||
+    errorKey === "git.cred_blob_missing_installation_id";
+  const githubAppKeyError =
+    errorKey === "git.cred_github_app_key_invalid" ||
+    errorKey === "git.cred_blob_missing_private_key";
 
   return (
     <div data-testid="git-credential-fields" className="flex flex-col gap-3">
@@ -73,9 +95,18 @@ export function CliCredentialGitFields({
           onChange={(e) => onTypeChange(e.target.value as GitCredentialType)}
           className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-base md:text-sm shadow-xs"
         >
-          <option value="env">{t("userCredentials.credentialTypeEnv")}</option>
-          <option value="pat">{t("userCredentials.credentialTypePAT")}</option>
-          <option value="ssh_key">{t("userCredentials.credentialTypeSSH")}</option>
+          {allowedTypes.includes("env") && (
+            <option value="env">{t("userCredentials.credentialTypeEnv")}</option>
+          )}
+          {allowedTypes.includes("pat") && (
+            <option value="pat">{t("userCredentials.credentialTypePAT")}</option>
+          )}
+          {allowedTypes.includes("ssh_key") && (
+            <option value="ssh_key">{t("userCredentials.credentialTypeSSH")}</option>
+          )}
+          {allowedTypes.includes("github_app") && (
+            <option value="github_app">{t("userCredentials.credentialTypeGitHubApp")}</option>
+          )}
         </select>
       </div>
 
@@ -156,6 +187,82 @@ export function CliCredentialGitFields({
             </p>
           )}
         </div>
+      )}
+
+      {type === "github_app" && (
+        <>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="git-cred-app-id">{t("userCredentials.githubAppId")}</Label>
+              <Input
+                id="git-cred-app-id"
+                data-testid="git-cred-app-id"
+                value={appId}
+                onChange={(e) => onAppIdChange?.(e.target.value)}
+                placeholder={
+                  hasExistingSecret
+                    ? t("userCredentials.secretMasked")
+                    : t("userCredentials.githubAppIdPlaceholder")
+                }
+                autoComplete="off"
+                spellCheck={false}
+                aria-invalid={githubAppError}
+                className="text-base md:text-sm"
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="git-cred-installation-id">
+                {t("userCredentials.githubAppInstallationId")}
+              </Label>
+              <Input
+                id="git-cred-installation-id"
+                data-testid="git-cred-installation-id"
+                value={installationId}
+                onChange={(e) => onInstallationIdChange?.(e.target.value)}
+                placeholder={
+                  hasExistingSecret
+                    ? t("userCredentials.secretMasked")
+                    : t("userCredentials.githubAppInstallationIdPlaceholder")
+                }
+                autoComplete="off"
+                spellCheck={false}
+                aria-invalid={githubAppError}
+                className="text-base md:text-sm"
+              />
+            </div>
+          </div>
+          {githubAppError && (
+            <p data-testid="git-cred-github-app-error" className="text-xs text-destructive">
+              {t("userCredentials.githubAppInvalid")}
+            </p>
+          )}
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="git-cred-app-private-key">
+              {t("userCredentials.githubAppPrivateKey")}
+            </Label>
+            <Textarea
+              id="git-cred-app-private-key"
+              data-testid="git-cred-app-private-key"
+              rows={8}
+              spellCheck={false}
+              autoComplete="off"
+              value={privateKey}
+              onChange={(e) => onPrivateKeyChange(e.target.value)}
+              placeholder={
+                hasExistingSecret
+                  ? t("userCredentials.secretMasked")
+                  : t("userCredentials.githubAppPrivateKeyPlaceholder")
+              }
+              aria-invalid={githubAppKeyError}
+              className="font-mono text-base md:text-xs"
+            />
+            {githubAppKeyError && (
+              <p data-testid="git-cred-github-app-key-error" className="text-xs text-destructive">
+                {t("userCredentials.githubAppKeyInvalid")}
+              </p>
+            )}
+          </div>
+        </>
       )}
     </div>
   );

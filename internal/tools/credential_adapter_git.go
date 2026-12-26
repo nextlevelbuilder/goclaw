@@ -112,25 +112,13 @@ func (gitAdapter) Prepare(ctx context.Context, _ *store.SecureCLIBinary, cred *s
 		if err != nil {
 			return nil, err
 		}
-		if err := validateTokenShape(token); err != nil {
+		return buildGitHTTPAuthInjection(targetHost, token)
+	case "github_app":
+		token, err := mintGitHubAppToken(ctx, targetHost, cred.EncryptedEnv)
+		if err != nil {
 			return nil, err
 		}
-		// GIT_CONFIG_COUNT env approach (git 2.31+) — same effect as
-		// `-c http.https://host/.extraheader=Authorization: Basic ...` but
-		// the token stays out of argv. Single-entry header keeps host-scoping
-		// strict; the matching url prefix ensures git skips its credential
-		// helpers for this URL automatically.
-		configKey := fmt.Sprintf("http.https://%s/.extraheader", targetHost)
-		basicPayload := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + token))
-		configVal := "Authorization: Basic " + basicPayload
-		return &Injection{
-			Env: map[string]string{
-				"GIT_CONFIG_COUNT":   "1",
-				"GIT_CONFIG_KEY_0":   configKey,
-				"GIT_CONFIG_VALUE_0": configVal,
-			},
-			ScrubValues: []string{token, basicPayload, configVal},
-		}, nil
+		return buildGitHTTPAuthInjection(targetHost, token)
 	case "ssh_key":
 		keyPEM, err := decodeSSHKeyBlob(cred.EncryptedEnv)
 		if err != nil {
@@ -165,6 +153,31 @@ func (gitAdapter) Prepare(ctx context.Context, _ *store.SecureCLIBinary, cred *s
 	default:
 		return nil, fmt.Errorf("git adapter: unsupported credential_type %q", typ)
 	}
+}
+
+// buildGitHTTPAuthInjection builds a GIT_CONFIG_COUNT env injection for a
+// static PAT or minted GitHub App installation token without placing the token
+// in argv.
+func buildGitHTTPAuthInjection(targetHost, token string) (*Injection, error) {
+	if err := validateTokenShape(token); err != nil {
+		return nil, err
+	}
+	// GIT_CONFIG_COUNT env approach (git 2.31+) — same effect as
+	// `-c http.https://host/.extraheader=Authorization: Basic ...` but
+	// the token stays out of argv. Single-entry header keeps host-scoping
+	// strict; the matching url prefix ensures git skips its credential
+	// helpers for this URL automatically.
+	configKey := fmt.Sprintf("http.https://%s/.extraheader", targetHost)
+	basicPayload := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + token))
+	configVal := "Authorization: Basic " + basicPayload
+	return &Injection{
+		Env: map[string]string{
+			"GIT_CONFIG_COUNT":   "1",
+			"GIT_CONFIG_KEY_0":   configKey,
+			"GIT_CONFIG_VALUE_0": configVal,
+		},
+		ScrubValues: []string{token, basicPayload, configVal},
+	}, nil
 }
 
 // decodeSSHKeyBlob extracts the private-key PEM from the credential blob.

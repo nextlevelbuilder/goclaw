@@ -412,16 +412,36 @@ func (t *ExecTool) executeCredentialed(ctx context.Context, cred *store.SecureCL
 		"credential_user_id_present", store.CredentialUserIDFromContext(ctx) != "",
 		"env_keys", sortedKeys(envMap),
 	)
-	if missing := missingRequiredCredentialEnv(binary, envMap); len(missing) > 0 {
-		slog.Warn("secure_cli.missing_required_env",
-			"binary", binary,
-			"agent_id", store.AgentIDFromContext(ctx),
-			"tenant_id", store.TenantIDFromContext(ctx),
-			"credential_user_id_present", store.CredentialUserIDFromContext(ctx) != "",
-			"missing_env_keys", missing,
-			"env_keys", sortedKeys(envMap),
-		)
-		return credentialedMissingEnvError(binary, missing)
+	// Resolve adapter early so typed credentials (e.g. github_app on gh) are
+	// recognized before the required-env precheck. Existing rows without an
+	// explicit adapter_name fall back to the preset adapter only when a typed
+	// credential is attached, keeping legacy env-var rows on passthrough.
+	userCred := userCredFromBinary(ctx, cred)
+	hasTypedCred := userCred != nil && !isEnvCredentialType(userCred.CredentialType)
+	adapterName := ""
+	if cred.AdapterName != nil {
+		adapterName = strings.TrimSpace(*cred.AdapterName)
+	}
+	if adapterName == "" && hasTypedCred {
+		if preset := GetPreset(normalizeBinaryName(binary)); preset != nil {
+			adapterName = strings.TrimSpace(preset.AdapterName)
+		}
+	}
+	adapter := AdapterFor(adapterName)
+	deferRequiredEnvCheck := hasTypedCred && adapter.Name() != "passthrough"
+
+	if !deferRequiredEnvCheck {
+		if missing := missingRequiredCredentialEnv(binary, envMap); len(missing) > 0 {
+			slog.Warn("secure_cli.missing_required_env",
+				"binary", binary,
+				"agent_id", store.AgentIDFromContext(ctx),
+				"tenant_id", store.TenantIDFromContext(ctx),
+				"credential_user_id_present", store.CredentialUserIDFromContext(ctx) != "",
+				"missing_env_keys", missing,
+				"env_keys", sortedKeys(envMap),
+			)
+			return credentialedMissingEnvError(binary, missing)
+		}
 	}
 
 	// Step 4: Register credential values for output scrubbing
@@ -445,26 +465,17 @@ func (t *ExecTool) executeCredentialed(ctx context.Context, cred *store.SecureCL
 		timeout = 30 * time.Second
 	}
 
-	// Step 6b: Resolve adapter from DB row (source of truth, NOT CLIPresets map).
-	// Passthrough is the default and a no-op — preserves bit-for-bit behavior
-	// for every legacy preset.
-	adapterName := ""
-	if cred.AdapterName != nil {
-		adapterName = *cred.AdapterName
-	}
-	adapter := AdapterFor(adapterName)
-
+	// Step 6b: Apply credential adapter resolved above.
 	// Sandbox is incompatible with non-passthrough adapters in v1 — they need
 	// to materialize ephemeral files (SSH key, PAT helper) on the host fs that
 	// the sandboxed process can't read. Reject early before any ephemerals
 	// would be created.
 	inSandbox := t.sandboxMgr != nil && sandboxKey != ""
-	if inSandbox && adapter.Name() != "passthrough" {
+	if inSandbox && !adapterSupportsSandbox(adapter) {
 		return ErrorResult(fmt.Sprintf("credentialed exec: %q adapter not supported in sandbox mode yet", adapter.Name()))
 	}
 
 	if adapter.ShouldInject(args) {
-		userCred := userCredFromBinary(ctx, cred)
 		if r := validateAdapterCredentialReady(adapter.Name(), binary, userCred); r != nil {
 			return r
 		}
@@ -499,6 +510,19 @@ func (t *ExecTool) executeCredentialed(ctx context.Context, cred *store.SecureCL
 			}
 			emitSystemEnvInjectionAudit(adapter.Name(), binary,
 				store.CredentialUserIDFromContext(ctx), cred.CredentialSource, inj, effectiveHostScope(cred))
+		}
+		if deferRequiredEnvCheck {
+			if missing := missingRequiredCredentialEnv(binary, envMap); len(missing) > 0 {
+				slog.Warn("secure_cli.missing_required_env",
+					"binary", binary,
+					"agent_id", store.AgentIDFromContext(ctx),
+					"tenant_id", store.TenantIDFromContext(ctx),
+					"credential_user_id_present", store.CredentialUserIDFromContext(ctx) != "",
+					"missing_env_keys", missing,
+					"env_keys", sortedKeys(envMap),
+				)
+				return credentialedMissingEnvError(binary, missing)
+			}
 		}
 	}
 
@@ -553,7 +577,7 @@ func validateAdapterCredentialReady(adapterName, binary string, cred *store.Secu
 		return credentialedGitCredentialResolutionError(binary, "no typed git credential selected")
 	}
 	switch strings.TrimSpace(*cred.CredentialType) {
-	case "pat", "ssh_key":
+	case "pat", "ssh_key", "github_app":
 		if cred.HostScope == nil || strings.TrimSpace(*cred.HostScope) == "" {
 			return credentialedGitCredentialResolutionError(binary, "typed git credential is missing host_scope")
 		}
@@ -617,9 +641,13 @@ func missingRequiredCredentialEnv(binary string, envMap map[string]string) []str
 	if len(required) == 0 {
 		return nil
 	}
+	normBin := normalizeBinaryName(binary)
 	missing := make([]string, 0, len(required))
 	for _, key := range required {
 		if strings.TrimSpace(envMap[key]) == "" {
+			if normBin == "gh" && key == "GH_TOKEN" && strings.TrimSpace(envMap["GH_ENTERPRISE_TOKEN"]) != "" {
+				continue
+			}
 			missing = append(missing, key)
 		}
 	}
