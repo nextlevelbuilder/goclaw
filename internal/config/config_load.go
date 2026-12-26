@@ -176,6 +176,8 @@ func (c *Config) applyEnvOverrides() {
 	envStr("GOCLAW_ATLASCLOUD_BASE_URL", &c.Providers.AtlasCloud.APIBase)
 	envStr("GOCLAW_API_ROUTE_API_KEY", &c.Providers.APIRoute.APIKey)
 	envStr("GOCLAW_API_ROUTE_BASE_URL", &c.Providers.APIRoute.APIBase)
+	envStr("GOCLAW_FLUENCE_API_KEY", &c.Providers.Fluence.APIKey)
+	envStr("GOCLAW_FLUENCE_BASE_URL", &c.Providers.Fluence.APIBase)
 	envStr("GOCLAW_REQUESTY_API_KEY", &c.Providers.Requesty.APIKey)
 	envStr("GOCLAW_REQUESTY_BASE_URL", &c.Providers.Requesty.APIBase)
 	envStr("GOCLAW_OPENROUTER_API_KEY", &c.Providers.OpenRouter.APIKey)

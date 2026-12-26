@@ -38,6 +38,7 @@ const (
 	ProviderKimiCoding      = "kimi_coding"     // Moonshot Kimi Coding (OpenAI-compat, requires fixed User-Agent)
 	ProviderAtlasCloud      = "atlascloud"      // Atlas Cloud (OpenAI-compatible endpoint)
 	ProviderAPIRoute        = "api_route"       // API Route (OpenAI-compatible endpoint)
+	ProviderFluence         = "fluence"         // Fluence (OpenAI-compatible endpoint)
 	ProviderRequesty        = "requesty"        // Requesty (OpenAI-compatible router)
 
 	// MiniMax defaults.
@@ -72,6 +73,10 @@ const (
 	// API Route defaults.
 	APIRouteDefaultAPIBase = "https://global.api-route.com/v1"
 	APIRouteDefaultModel   = "gpt-5.4-mini"
+
+	// Fluence defaults.
+	FluenceDefaultAPIBase = "https://api.fluence.cloud/v1"
+	FluenceDefaultModel   = "deepseek/deepseek-v4.1-flash"
 
 	// Requesty defaults. Regional endpoints (e.g. https://router.eu.requesty.ai/v1)
 	// can be set through api_base.
@@ -114,6 +119,7 @@ var ValidProviderTypes = map[string]bool{
 	ProviderKimiCoding:      true,
 	ProviderAtlasCloud:      true,
 	ProviderAPIRoute:        true,
+	ProviderFluence:         true,
 	ProviderRequesty:        true,
 }
 

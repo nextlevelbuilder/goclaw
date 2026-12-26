@@ -412,6 +412,11 @@ func openAIProviderDefaults(providerType, apiBase string) (string, string) {
 			apiBase = store.AtlasCloudDefaultAPIBase
 		}
 		return apiBase, store.AtlasCloudDefaultModel
+	case store.ProviderFluence:
+		if apiBase == "" {
+			apiBase = store.FluenceDefaultAPIBase
+		}
+		return apiBase, store.FluenceDefaultModel
 	case store.ProviderRequesty:
 		if apiBase == "" {
 			apiBase = store.RequestyDefaultAPIBase

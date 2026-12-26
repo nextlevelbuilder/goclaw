@@ -64,6 +64,17 @@ func registerProviders(registry *providers.Registry, cfg *config.Config, modelRe
 		slog.Info("registered provider", "name", "api_route")
 	}
 
+	if cfg.Providers.Fluence.APIKey != "" {
+		base := cfg.Providers.Fluence.APIBase
+		if base == "" {
+			base = store.FluenceDefaultAPIBase
+		}
+		prov := providers.NewOpenAIProvider("fluence", cfg.Providers.Fluence.APIKey, base, store.FluenceDefaultModel)
+		prov.WithProviderType(store.ProviderFluence)
+		registry.Register(prov)
+		slog.Info("registered provider", "name", "fluence")
+	}
+
 	if cfg.Providers.Requesty.APIKey != "" {
 		base := cfg.Providers.Requesty.APIBase
 		if base == "" {
@@ -511,6 +522,11 @@ func openAIProviderDefaults(providerType, apiBase string) (string, string) {
 			apiBase = store.AtlasCloudDefaultAPIBase
 		}
 		return apiBase, store.AtlasCloudDefaultModel
+	case store.ProviderFluence:
+		if apiBase == "" {
+			apiBase = store.FluenceDefaultAPIBase
+		}
+		return apiBase, store.FluenceDefaultModel
 	case store.ProviderRequesty:
 		if apiBase == "" {
 			apiBase = store.RequestyDefaultAPIBase
