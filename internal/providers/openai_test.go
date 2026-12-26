@@ -78,6 +78,17 @@ func TestBuildRequestBody_TemperatureSkippedForReasoningModels(t *testing.T) {
 		"gpt-6-astra",
 		"gpt-6.1-sol",
 		"openai/gpt-6-luna",
+		"claude-opus-4-6",
+		"claude-opus-4.6",
+		"claude-opus-4-7",
+		"claude-opus-4.7",
+		"anthropic/claude-opus-4.7",
+		"anthropic/claude-opus-4.7:thinking",
+		"anthropic/claude-sonnet-4.6",
+		"anthropic/claude-sonnet-4-6",
+		"anthropic/claude-sonnet-5.0",
+		"anthropic/claude-haiku-5",
+		"anthropic/claude-haiku-5.0",
 	}
 
 	for _, model := range models {
@@ -108,6 +119,10 @@ func TestBuildRequestBody_TemperatureKeptForNonReasoningModels(t *testing.T) {
 		"gpt-5.4",
 		"openai/gpt-5.4",
 		"claude-3-sonnet",
+		"anthropic/claude-sonnet-4-5",
+		"anthropic/claude-sonnet-4.5",
+		"anthropic/claude-sonnet-4-20250514",
+		"anthropic/claude-haiku-4.5",
 		"llama-3",
 	}
 
