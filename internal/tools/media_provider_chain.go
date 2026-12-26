@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -57,7 +58,8 @@ func (e *MediaProviderEntry) applyDefaults() {
 
 // ResolveMediaProviderChain parses builtin_tools.settings for a media tool and
 // returns an ordered list of enabled provider entries. Falls back to hardcoded
-// defaults when no user-configured chain exists.
+// defaults when no user-configured chain exists, or when none of its providers
+// is registered.
 //
 // Resolution priority:
 //  1. Per-agent config override (provider/model from context) — wrapped as single entry
@@ -90,14 +92,63 @@ func ResolveMediaProviderChain(
 	if settings := BuiltinToolSettingsFromCtx(ctx); settings != nil {
 		if raw, ok := settings[toolName]; ok && len(raw) > 0 {
 			chain := parseChainSettings(raw, defaultModels)
+			if available := registeredEntries(ctx, toolName, chain, registry); len(available) > 0 {
+				return available
+			}
 			if len(chain) > 0 {
-				return chain
+				// Do not fall back to a provider that was switched off for this tool.
+				disabled := disabledProviders(raw)
+				fallback := slices.DeleteFunc(
+					buildDefaultChain(ctx, defaultPriority, defaultModels, registry),
+					func(e MediaProviderEntry) bool { return disabled[e.Provider] },
+				)
+				if len(fallback) == 0 {
+					// Keep the configured chain, so the error names its provider.
+					return chain
+				}
+				slog.Warn("media_chain: no configured provider is registered, using defaults", "tool", toolName)
+				return fallback
 			}
 		}
 	}
 
 	// 3. Hardcoded default chain — use first available provider
 	return buildDefaultChain(ctx, defaultPriority, defaultModels, registry)
+}
+
+// registeredEntries returns the entries whose provider is registered.
+func registeredEntries(ctx context.Context, toolName string, chain []MediaProviderEntry, registry *providers.Registry) []MediaProviderEntry {
+	var available []MediaProviderEntry
+	for _, e := range chain {
+		if _, err := registry.Get(ctx, e.Provider); err != nil {
+			slog.Warn("media_chain: configured provider not registered, skipping",
+				"tool", toolName, "provider", e.Provider)
+			continue
+		}
+		available = append(available, e)
+	}
+	return available
+}
+
+// disabledProviders returns the names of the providers that the settings JSON
+// lists only as disabled.
+func disabledProviders(raw []byte) map[string]bool {
+	var chain mediaProviderChain
+	if err := json.Unmarshal(raw, &chain); err != nil {
+		return nil // parseChainSettings already logged it
+	}
+	disabled := make(map[string]bool)
+	for _, e := range chain.Providers {
+		if !e.Enabled {
+			disabled[e.Provider] = true
+		}
+	}
+	for _, e := range chain.Providers {
+		if e.Enabled {
+			delete(disabled, e.Provider)
+		}
+	}
+	return disabled
 }
 
 // parseChainSettings parses the settings JSON into a chain, handling both new
@@ -126,20 +177,35 @@ func parseChainSettings(raw []byte, defaultModels map[string]string) []MediaProv
 	return result
 }
 
-// buildDefaultChain creates a chain from the hardcoded priority list,
-// including only providers that are currently registered.
+// buildDefaultChain creates a chain from the hardcoded priority list of
+// provider types, including only providers that are currently registered.
+// Within a type, the provider named after it comes first.
 func buildDefaultChain(
 	ctx context.Context,
 	priority []string,
 	defaultModels map[string]string,
 	registry *providers.Registry,
 ) []MediaProviderEntry {
+	namesByKey := make(map[string][]string)
+	for _, name := range registry.List(ctx) {
+		p, err := registry.Get(ctx, name)
+		if err != nil {
+			continue
+		}
+		key := defaultChainKey(name, p)
+		if name == key {
+			namesByKey[key] = slices.Insert(namesByKey[key], 0, name)
+		} else {
+			namesByKey[key] = append(namesByKey[key], name)
+		}
+	}
+
 	var chain []MediaProviderEntry
-	for _, name := range priority {
-		if _, err := registry.Get(ctx, name); err == nil {
+	for _, key := range priority {
+		for _, name := range namesByKey[key] {
 			entry := MediaProviderEntry{
 				Provider: name,
-				Model:    defaultModels[name],
+				Model:    defaultModels[key],
 				Enabled:  true,
 			}
 			entry.applyDefaults()
@@ -147,6 +213,25 @@ func buildDefaultChain(
 		}
 	}
 	return chain
+}
+
+// defaultChainKey returns the key of a provider in the default priority and
+// model tables: its known type, or else its exact name. It does not guess from
+// a name prefix as ResolveProviderType does: a provider called "gemini-proxy"
+// may be another service, and its key must not go to Google by default.
+// Coding plans also count only by name, because they offer a limited model list
+// that may not include the default media models.
+func defaultChainKey(name string, p providers.Provider) string {
+	if tp, ok := p.(typedProvider); ok {
+		switch tp.ProviderType() {
+		case store.ProviderBailian, store.ProviderBytePlusCoding:
+			return name
+		}
+	}
+	if mt := knownMediaType(p); mt != "" {
+		return mt
+	}
+	return name
 }
 
 // ChainCallFn is the function signature for provider-specific API calls.
@@ -357,17 +442,23 @@ var dbTypeToMediaType = map[string]string{
 // inference, since different openai_compat providers (OpenRouter, etc.)
 // need different media API endpoints.
 func ResolveProviderType(p providers.Provider) string {
-	// Prefer the actual DB provider_type when available,
-	// but skip generic types that don't distinguish media routing.
-	if tp, ok := p.(typedProvider); ok {
-		if pt := tp.ProviderType(); pt != "" && pt != "openai_compat" {
-			if mt, found := dbTypeToMediaType[pt]; found {
-				return mt
-			}
-		}
+	if mt := knownMediaType(p); mt != "" {
+		return mt
 	}
 	// Fallback: infer from provider name (for config-registered and openai_compat providers)
 	return providerTypeFromName(p.Name())
+}
+
+// knownMediaType returns the media routing type that the provider itself
+// states, or "" when it has none or a generic one like "openai_compat".
+func knownMediaType(p providers.Provider) string {
+	if _, ok := p.(*providers.AnthropicProvider); ok {
+		return "anthropic" // carries no provider_type
+	}
+	if tp, ok := p.(typedProvider); ok {
+		return dbTypeToMediaType[tp.ProviderType()]
+	}
+	return ""
 }
 
 // wrapPoolProvider inspects the resolved provider and, when it is a
