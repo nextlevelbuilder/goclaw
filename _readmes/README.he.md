@@ -110,7 +110,7 @@ Single binary. Production-tested. Agents that orchestrate for you.
 ## ארכיטקטורה
 
 <p align="center">
-  <img src="../_statics/architecture.jpg" alt="GoClaw Architecture" width="800" />
+  <img src="../_statics/Multi-Tenant Architecture.jpg" alt="GoClaw Architecture" width="800" />
 </p>
 
 ## התחלה מהירה
@@ -150,7 +150,7 @@ GoClaw תומך בצוותי סוכנים ובהאברת משימות בין ס�
 ### האברת משימות בין סוכנים
 
 <p align="center">
-  <img src="../_statics/agent-delegation.jpg" alt="Agent Delegation" width="700" />
+  <img src="../_statics/Agent Orchestration.jpg" alt="Agent Delegation" width="700" />
 </p>
 
 | מצב | איך זה עובד | הכי מתאים ל |
@@ -161,10 +161,6 @@ GoClaw תומך בצוותי סוכנים ובהאברת משימות בין ס�
 סוכנים מתקשרים דרך **קישורי הרשאה** מפורשים עם בקרת כיוון (`outbound`, `inbound`, `bidirectional`) ומגבלות מקביליות ברמת הקישור וברמת הסוכן.
 
 ### צוותי סוכנים
-
-<p align="center">
-  <img src="../_statics/agent-teams.jpg" alt="Agent Teams Workflow" width="800" />
-</p>
 
 - **לוח משימות משותף** — יצירה, תפיסה, השלמה וחיפוש משימות עם תלויות `blocked_by`
 - **תיבת דואר של הצוות** — הודעות ישירות עמית-לעמית ושידורים
@@ -237,7 +233,7 @@ go test -v ./tests/integration/ -timeout 120s    # בדיקות אינטגרצי
 
 ## מצב הפרויקט
 
-ראה את [CHANGELOG.md](CHANGELOG.md) למצב תכונות מפורט כולל מה נבדק בייצור ומה עדיין בתהליך.
+ראה את [CHANGELOG.md](../CHANGELOG.md) למצב תכונות מפורט כולל מה נבדק בייצור ומה עדיין בתהליך.
 
 ## תודות
 

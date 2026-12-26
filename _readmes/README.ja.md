@@ -88,7 +88,7 @@ Single binary. Production-tested. Agents that orchestrate for you.
 ## アーキテクチャ
 
 <p align="center">
-  <img src="../_statics/architecture.jpg" alt="GoClaw Architecture" width="800" />
+  <img src="../_statics/Multi-Tenant Architecture.jpg" alt="GoClaw Architecture" width="800" />
 </p>
 
 ## クイックスタート
@@ -128,7 +128,7 @@ GoClaw はエージェントチームとエージェント間デリゲーショ�
 ### エージェントデリゲーション
 
 <p align="center">
-  <img src="../_statics/agent-delegation.jpg" alt="Agent Delegation" width="700" />
+  <img src="../_statics/Agent Orchestration.jpg" alt="Agent Delegation" width="700" />
 </p>
 
 | モード | 動作方法 | 最適な用途 |
@@ -139,10 +139,6 @@ GoClaw はエージェントチームとエージェント間デリゲーショ�
 エージェントは、方向制御（`outbound`、`inbound`、`bidirectional`）とリンクごと・エージェントごとの並列実行制限を持つ明示的な**パーミッションリンク**を通じて通信します。
 
 ### エージェントチーム
-
-<p align="center">
-  <img src="../_statics/agent-teams.jpg" alt="Agent Teams Workflow" width="800" />
-</p>
 
 - **共有タスクボード** — `blocked_by` 依存関係を持つタスクの作成、クレーム、完了、検索
 - **チームメールボックス** — ピアツーピアの直接メッセージとブロードキャスト
@@ -215,7 +211,7 @@ go test -v ./tests/integration/ -timeout 120s    # Integration tests (requires r
 
 ## プロジェクトステータス
 
-本番環境でテスト済みの内容と進行中の内容を含む詳細な機能ステータスは [CHANGELOG.md](CHANGELOG.md) を参照してください。
+本番環境でテスト済みの内容と進行中の内容を含む詳細な機能ステータスは [CHANGELOG.md](../CHANGELOG.md) を参照してください。
 
 ## 謝辞
 

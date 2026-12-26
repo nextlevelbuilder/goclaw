@@ -110,7 +110,7 @@ Un port Go al [OpenClaw](https://github.com/openclaw/openclaw) cu securitate îm
 ## Arhitectură
 
 <p align="center">
-  <img src="../_statics/architecture.jpg" alt="GoClaw Architecture" width="800" />
+  <img src="../_statics/Multi-Tenant Architecture.jpg" alt="GoClaw Architecture" width="800" />
 </p>
 
 ## Pornire Rapidă
@@ -150,7 +150,7 @@ GoClaw suportă echipe de agenți și delegare inter-agent — fiecare agent rul
 ### Delegare Agent
 
 <p align="center">
-  <img src="../_statics/agent-delegation.jpg" alt="Agent Delegation" width="700" />
+  <img src="../_statics/Agent Orchestration.jpg" alt="Agent Delegation" width="700" />
 </p>
 
 | Mod | Cum funcționează | Ideal pentru |
@@ -161,10 +161,6 @@ GoClaw suportă echipe de agenți și delegare inter-agent — fiecare agent rul
 Agenții comunică prin **linkuri de permisiune** explicite cu control direcțional (`outbound`, `inbound`, `bidirectional`) și limite de concurență atât la nivel de link cât și la nivel de agent.
 
 ### Echipe de Agenți
-
-<p align="center">
-  <img src="../_statics/agent-teams.jpg" alt="Agent Teams Workflow" width="800" />
-</p>
 
 - **Panou de sarcini partajat** — Creează, revendică, finalizează, caută sarcini cu dependențe `blocked_by`
 - **Cutie poștală echipă** — Mesagerie directă peer-to-peer și transmisii
@@ -237,7 +233,7 @@ go test -v ./tests/integration/ -timeout 120s    # Teste de integrare (necesită
 
 ## Starea Proiectului
 
-Consultați [CHANGELOG.md](CHANGELOG.md) pentru starea detaliată a funcționalităților, inclusiv ce a fost testat în producție și ce este încă în desfășurare.
+Consultați [CHANGELOG.md](../CHANGELOG.md) pentru starea detaliată a funcționalităților, inclusiv ce a fost testat în producție și ce este încă în desfășurare.
 
 ## Mulțumiri
 

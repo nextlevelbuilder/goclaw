@@ -88,7 +88,7 @@ Single binary. Production-tested. Agents that orchestrate for you.
 ## 아키텍처
 
 <p align="center">
-  <img src="../_statics/architecture.jpg" alt="GoClaw Architecture" width="800" />
+  <img src="../_statics/Multi-Tenant Architecture.jpg" alt="GoClaw Architecture" width="800" />
 </p>
 
 ## 빠른 시작
@@ -128,7 +128,7 @@ GoClaw는 에이전트 팀과 에이전트 간 위임을 지원합니다 — 각
 ### 에이전트 위임
 
 <p align="center">
-  <img src="../_statics/agent-delegation.jpg" alt="Agent Delegation" width="700" />
+  <img src="../_statics/Agent Orchestration.jpg" alt="Agent Delegation" width="700" />
 </p>
 
 | 모드 | 동작 방식 | 적합한 경우 |
@@ -139,10 +139,6 @@ GoClaw는 에이전트 팀과 에이전트 간 위임을 지원합니다 — 각
 에이전트는 방향 제어(`outbound`, `inbound`, `bidirectional`)와 링크별 및 에이전트별 동시성 제한이 있는 명시적인 **권한 링크**를 통해 통신합니다.
 
 ### 에이전트 팀
-
-<p align="center">
-  <img src="../_statics/agent-teams.jpg" alt="Agent Teams Workflow" width="800" />
-</p>
 
 - **공유 태스크 보드** — `blocked_by` 의존성이 있는 태스크 생성, 클레임, 완료, 검색
 - **팀 메일박스** — 직접 P2P 메시지 및 브로드캐스트
@@ -215,7 +211,7 @@ go test -v ./tests/integration/ -timeout 120s    # Integration tests (requires r
 
 ## 프로젝트 상태
 
-프로덕션에서 테스트된 내용과 진행 중인 내용을 포함한 상세 기능 상태는 [CHANGELOG.md](CHANGELOG.md)를 참조하세요.
+프로덕션에서 테스트된 내용과 진행 중인 내용을 포함한 상세 기능 상태는 [CHANGELOG.md](../CHANGELOG.md)를 참조하세요.
 
 ## 감사의 말
 

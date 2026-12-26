@@ -110,7 +110,7 @@ Een Go-port van [OpenClaw](https://github.com/openclaw/openclaw) met verbeterde 
 ## Architectuur
 
 <p align="center">
-  <img src="../_statics/architecture.jpg" alt="GoClaw Architecture" width="800" />
+  <img src="../_statics/Multi-Tenant Architecture.jpg" alt="GoClaw Architecture" width="800" />
 </p>
 
 ## Snel starten
@@ -150,7 +150,7 @@ GoClaw ondersteunt agentteams en inter-agent-delegatie — elke agent draait met
 ### Agent-delegatie
 
 <p align="center">
-  <img src="../_statics/agent-delegation.jpg" alt="Agent Delegation" width="700" />
+  <img src="../_statics/Agent Orchestration.jpg" alt="Agent Delegation" width="700" />
 </p>
 
 | Modus | Hoe het werkt | Het beste voor |
@@ -161,10 +161,6 @@ GoClaw ondersteunt agentteams en inter-agent-delegatie — elke agent draait met
 Agents communiceren via expliciete **rechtenkoppelingen** met richtingscontrole (`outbound`, `inbound`, `bidirectional`) en gelijktijdigheidsbeperkingen op zowel koppeling- als agentniveau.
 
 ### Agentteams
-
-<p align="center">
-  <img src="../_statics/agent-teams.jpg" alt="Agent Teams Workflow" width="800" />
-</p>
 
 - **Gedeeld taakbord** — Taken aanmaken, claimen, voltooien en zoeken met `blocked_by`-afhankelijkheden
 - **Team-postvak** — Directe peer-to-peer berichten en uitzendboodschappen
@@ -237,7 +233,7 @@ go test -v ./tests/integration/ -timeout 120s    # Integratietests (vereist acti
 
 ## Projectstatus
 
-Zie [CHANGELOG.md](CHANGELOG.md) voor gedetailleerde functiestatus, inclusief wat in productie is getest en wat nog in ontwikkeling is.
+Zie [CHANGELOG.md](../CHANGELOG.md) voor gedetailleerde functiestatus, inclusief wat in productie is getest en wat nog in ontwikkeling is.
 
 ## Dankbetuigingen
 

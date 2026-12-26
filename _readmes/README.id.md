@@ -110,7 +110,7 @@ Merupakan port Go dari [OpenClaw](https://github.com/openclaw/openclaw) dengan k
 ## Arsitektur
 
 <p align="center">
-  <img src="../_statics/architecture.jpg" alt="GoClaw Architecture" width="800" />
+  <img src="../_statics/Multi-Tenant Architecture.jpg" alt="GoClaw Architecture" width="800" />
 </p>
 
 ## Mulai Cepat
@@ -150,7 +150,7 @@ GoClaw mendukung tim agen dan delegasi antar-agen — setiap agen berjalan denga
 ### Delegasi Agen
 
 <p align="center">
-  <img src="../_statics/agent-delegation.jpg" alt="Agent Delegation" width="700" />
+  <img src="../_statics/Agent Orchestration.jpg" alt="Agent Delegation" width="700" />
 </p>
 
 | Mode | Cara kerjanya | Terbaik untuk |
@@ -161,10 +161,6 @@ GoClaw mendukung tim agen dan delegasi antar-agen — setiap agen berjalan denga
 Agen berkomunikasi melalui **tautan izin** eksplisit dengan kontrol arah (`outbound`, `inbound`, `bidirectional`) dan batas konkurensi di tingkat per-tautan maupun per-agen.
 
 ### Tim Agen
-
-<p align="center">
-  <img src="../_statics/agent-teams.jpg" alt="Agent Teams Workflow" width="800" />
-</p>
 
 - **Papan tugas bersama** — Buat, klaim, selesaikan, cari tugas dengan dependensi `blocked_by`
 - **Kotak surat tim** — Pesan langsung antar-sesama dan siaran
@@ -237,7 +233,7 @@ go test -v ./tests/integration/ -timeout 120s    # Tes integrasi (memerlukan gat
 
 ## Status Proyek
 
-Lihat [CHANGELOG.md](CHANGELOG.md) untuk status fitur terperinci termasuk apa yang telah diuji di produksi dan apa yang masih dalam proses.
+Lihat [CHANGELOG.md](../CHANGELOG.md) untuk status fitur terperinci termasuk apa yang telah diuji di produksi dan apa yang masih dalam proses.
 
 ## Ucapan Terima Kasih
 

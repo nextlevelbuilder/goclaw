@@ -110,7 +110,7 @@ Port GoClaw w języku Go projektu [OpenClaw](https://github.com/openclaw/opencla
 ## Architektura
 
 <p align="center">
-  <img src="../_statics/architecture.jpg" alt="GoClaw Architecture" width="800" />
+  <img src="../_statics/Multi-Tenant Architecture.jpg" alt="GoClaw Architecture" width="800" />
 </p>
 
 ## Szybki Start
@@ -150,7 +150,7 @@ GoClaw obsługuje zespoły agentów i delegowanie między agentami — każdy ag
 ### Delegowanie Agentów
 
 <p align="center">
-  <img src="../_statics/agent-delegation.jpg" alt="Agent Delegation" width="700" />
+  <img src="../_statics/Agent Orchestration.jpg" alt="Agent Delegation" width="700" />
 </p>
 
 | Tryb | Jak działa | Najlepsze zastosowanie |
@@ -161,10 +161,6 @@ GoClaw obsługuje zespoły agentów i delegowanie między agentami — każdy ag
 Agenty komunikują się przez jawne **łącza uprawnień** z kontrolą kierunku (`outbound`, `inbound`, `bidirectional`) i limitami współbieżności zarówno na poziomie łącza, jak i agenta.
 
 ### Zespoły Agentów
-
-<p align="center">
-  <img src="../_statics/agent-teams.jpg" alt="Agent Teams Workflow" width="800" />
-</p>
 
 - **Wspólna tablica zadań** — Tworzenie, przejmowanie, ukończenie i wyszukiwanie zadań z zależnościami `blocked_by`
 - **Skrzynka zespołu** — Bezpośrednia wymiana wiadomości peer-to-peer i transmisje
@@ -237,7 +233,7 @@ go test -v ./tests/integration/ -timeout 120s    # Testy integracyjne (wymaga dz
 
 ## Stan Projektu
 
-Zobacz [CHANGELOG.md](CHANGELOG.md), aby uzyskać szczegółowy status funkcji, w tym co zostało przetestowane w środowisku produkcyjnym i co jest jeszcze w trakcie pracy.
+Zobacz [CHANGELOG.md](../CHANGELOG.md), aby uzyskać szczegółowy status funkcji, w tym co zostało przetestowane w środowisku produkcyjnym i co jest jeszcze w trakcie pracy.
 
 ## Podziękowania
 

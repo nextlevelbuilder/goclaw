@@ -110,7 +110,7 @@ En Go-port av [OpenClaw](https://github.com/openclaw/openclaw) med förbättrad 
 ## Arkitektur
 
 <p align="center">
-  <img src="../_statics/architecture.jpg" alt="GoClaw Architecture" width="800" />
+  <img src="../_statics/Multi-Tenant Architecture.jpg" alt="GoClaw Architecture" width="800" />
 </p>
 
 ## Snabbstart
@@ -150,7 +150,7 @@ GoClaw stöder agentteam och inter-agent-delegering — varje agent körs med si
 ### Agentdelegering
 
 <p align="center">
-  <img src="../_statics/agent-delegation.jpg" alt="Agent Delegation" width="700" />
+  <img src="../_statics/Agent Orchestration.jpg" alt="Agent Delegation" width="700" />
 </p>
 
 | Läge | Hur det fungerar | Passar bäst för |
@@ -161,10 +161,6 @@ GoClaw stöder agentteam och inter-agent-delegering — varje agent körs med si
 Agenter kommunicerar via explicita **behörighetslänkar** med riktningskontroll (`outbound`, `inbound`, `bidirectional`) och samtidighetsbegränsningar på både per-länk- och per-agentnivå.
 
 ### Agentteam
-
-<p align="center">
-  <img src="../_statics/agent-teams.jpg" alt="Agent Teams Workflow" width="800" />
-</p>
 
 - **Delad uppgiftstavla** — Skapa, ta, slutföra och söka uppgifter med `blocked_by`-beroenden
 - **Teamets brevlåda** — Direkt peer-to-peer-meddelanden och utsändningar
@@ -237,7 +233,7 @@ go test -v ./tests/integration/ -timeout 120s    # Integrationstester (kräver k
 
 ## Projektstatus
 
-Se [CHANGELOG.md](CHANGELOG.md) för detaljerad funktionsstatus, inklusive vad som testats i produktion och vad som fortfarande pågår.
+Se [CHANGELOG.md](../CHANGELOG.md) för detaljerad funktionsstatus, inklusive vad som testats i produktion och vad som fortfarande pågår.
 
 ## Erkännanden
 

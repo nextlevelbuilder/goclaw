@@ -110,7 +110,7 @@ Single binary. Production-tested. Agents that orchestrate for you.
 ## آرکیٹیکچر
 
 <p align="center">
-  <img src="../_statics/architecture.jpg" alt="GoClaw Architecture" width="800" />
+  <img src="../_statics/Multi-Tenant Architecture.jpg" alt="GoClaw Architecture" width="800" />
 </p>
 
 ## فوری آغاز
@@ -150,7 +150,7 @@ GoClaw ایجنٹ ٹیموں اور انٹر-ایجنٹ ڈیلیگیشن کو س
 ### ایجنٹ ڈیلیگیشن
 
 <p align="center">
-  <img src="../_statics/agent-delegation.jpg" alt="Agent Delegation" width="700" />
+  <img src="../_statics/Agent Orchestration.jpg" alt="Agent Delegation" width="700" />
 </p>
 
 | موڈ | یہ کیسے کام کرتا ہے | بہترین استعمال |
@@ -161,10 +161,6 @@ GoClaw ایجنٹ ٹیموں اور انٹر-ایجنٹ ڈیلیگیشن کو س
 ایجنٹ واضح **پرمیشن لنکس** کے ذریعے ڈائریکشن کنٹرول (`outbound`، `inbound`، `bidirectional`) اور فی-لنک اور فی-ایجنٹ سطحوں پر کنکرنسی لمٹس کے ساتھ بات چیت کرتے ہیں۔
 
 ### ایجنٹ ٹیمیں
-
-<p align="center">
-  <img src="../_statics/agent-teams.jpg" alt="Agent Teams Workflow" width="800" />
-</p>
 
 - **مشترکہ ٹاسک بورڈ** — `blocked_by` انحصارات کے ساتھ ٹاسکس بنائیں، دعویٰ کریں، مکمل کریں، تلاش کریں
 - **ٹیم میل باکس** — براہ راست پیر-ٹو-پیر میسجنگ اور براڈکاسٹس
@@ -237,7 +233,7 @@ go test -v ./tests/integration/ -timeout 120s    # انٹیگریشن ٹیسٹس
 
 ## پروجیکٹ اسٹیٹس
 
-تفصیلی فیچر اسٹیٹس کے لیے [CHANGELOG.md](CHANGELOG.md) دیکھیں، جس میں شامل ہے کہ پروڈکشن میں کیا ٹیسٹ ہو چکا ہے اور کیا ابھی زیر عمل ہے۔
+تفصیلی فیچر اسٹیٹس کے لیے [CHANGELOG.md](../CHANGELOG.md) دیکھیں، جس میں شامل ہے کہ پروڈکشن میں کیا ٹیسٹ ہو چکا ہے اور کیا ابھی زیر عمل ہے۔
 
 ## اعترافات
 

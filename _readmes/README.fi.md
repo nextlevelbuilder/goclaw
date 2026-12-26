@@ -110,7 +110,7 @@ Go-portti [OpenClaw](https://github.com/openclaw/openclaw)-projektista, jossa on
 ## Arkkitehtuuri
 
 <p align="center">
-  <img src="../_statics/architecture.jpg" alt="GoClaw Architecture" width="800" />
+  <img src="../_statics/Multi-Tenant Architecture.jpg" alt="GoClaw Architecture" width="800" />
 </p>
 
 ## Pikaopas
@@ -150,7 +150,7 @@ GoClaw tukee agenttiryhmiä ja agenttien välistä delegointia — jokainen agen
 ### Agentin delegointi
 
 <p align="center">
-  <img src="../_statics/agent-delegation.jpg" alt="Agent Delegation" width="700" />
+  <img src="../_statics/Agent Orchestration.jpg" alt="Agent Delegation" width="700" />
 </p>
 
 | Tila | Toimintaperiaate | Parhaiten sopii |
@@ -161,10 +161,6 @@ GoClaw tukee agenttiryhmiä ja agenttien välistä delegointia — jokainen agen
 Agentit kommunikoivat eksplisiittisten **käyttöoikeuslinkkien** kautta suuntakontrollilla (`outbound`, `inbound`, `bidirectional`) ja samanaikaisuusrajoituksilla sekä linkkikohtaisella että agenttikohtaisella tasolla.
 
 ### Agenttiryhmät
-
-<p align="center">
-  <img src="../_statics/agent-teams.jpg" alt="Agent Teams Workflow" width="800" />
-</p>
 
 - **Jaettu tehtävätaulu** — Tehtävien luominen, varaaminen, viimeistely ja haku `blocked_by`-riippuvuuksilla
 - **Tiimin postilaatikko** — Suora vertaisviestintä ja lähetykset
@@ -237,7 +233,7 @@ go test -v ./tests/integration/ -timeout 120s    # Integraatiotestit (vaatii kä
 
 ## Projektin tila
 
-Katso [CHANGELOG.md](CHANGELOG.md) yksityiskohtainen ominaisuuksien tila, mukaan lukien mitä on testattu tuotannossa ja mitä on vielä kesken.
+Katso [CHANGELOG.md](../CHANGELOG.md) yksityiskohtainen ominaisuuksien tila, mukaan lukien mitä on testattu tuotannossa ja mitä on vielä kesken.
 
 ## Tunnustukset
 

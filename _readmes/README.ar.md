@@ -110,7 +110,7 @@ Single binary. Production-tested. Agents that orchestrate for you.
 ## المعمارية
 
 <p align="center">
-  <img src="../_statics/architecture.jpg" alt="GoClaw Architecture" width="800" />
+  <img src="../_statics/Multi-Tenant Architecture.jpg" alt="GoClaw Architecture" width="800" />
 </p>
 
 ## البدء السريع
@@ -150,7 +150,7 @@ make up
 ### تفويض الوكيل
 
 <p align="center">
-  <img src="../_statics/agent-delegation.jpg" alt="Agent Delegation" width="700" />
+  <img src="../_statics/Agent Orchestration.jpg" alt="Agent Delegation" width="700" />
 </p>
 
 | الوضع | كيف يعمل | الأنسب لـ |
@@ -161,10 +161,6 @@ make up
 يتواصل الوكلاء عبر **روابط الأذونات** الصريحة مع التحكم في الاتجاه (`outbound`، `inbound`، `bidirectional`) وحدود التزامن على مستوى الرابط والوكيل.
 
 ### فرق الوكلاء
-
-<p align="center">
-  <img src="../_statics/agent-teams.jpg" alt="Agent Teams Workflow" width="800" />
-</p>
 
 - **لوحة المهام المشتركة** — إنشاء المهام، والمطالبة بها، وإكمالها، والبحث فيها مع تبعيات `blocked_by`
 - **صندوق بريد الفريق** — رسائل مباشرة من نظير إلى نظير وبث جماعي
@@ -237,7 +233,7 @@ go test -v ./tests/integration/ -timeout 120s    # اختبارات التكام
 
 ## حالة المشروع
 
-راجع [CHANGELOG.md](CHANGELOG.md) للاطلاع على حالة الميزات التفصيلية بما في ذلك ما تم اختباره في الإنتاج وما لا يزال قيد التطوير.
+راجع [CHANGELOG.md](../CHANGELOG.md) للاطلاع على حالة الميزات التفصيلية بما في ذلك ما تم اختباره في الإنتاج وما لا يزال قيد التطوير.
 
 ## شكر وتقدير
 

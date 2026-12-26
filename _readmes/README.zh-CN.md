@@ -88,7 +88,7 @@ Single binary. Production-tested. Agents that orchestrate for you.
 ## 架构
 
 <p align="center">
-  <img src="../_statics/architecture.jpg" alt="GoClaw Architecture" width="800" />
+  <img src="../_statics/Multi-Tenant Architecture.jpg" alt="GoClaw Architecture" width="800" />
 </p>
 
 ## 快速开始
@@ -128,7 +128,7 @@ GoClaw 支持智能体团队和跨智能体委托 —— 每个智能体以其�
 ### 智能体委托
 
 <p align="center">
-  <img src="../_statics/agent-delegation.jpg" alt="Agent Delegation" width="700" />
+  <img src="../_statics/Agent Orchestration.jpg" alt="Agent Delegation" width="700" />
 </p>
 
 | 模式 | 工作方式 | 适用场景 |
@@ -139,10 +139,6 @@ GoClaw 支持智能体团队和跨智能体委托 —— 每个智能体以其�
 智能体通过明确的**权限链接**进行通信，支持方向控制（`outbound`、`inbound`、`bidirectional`）以及链接级和智能体级的并发限制。
 
 ### 智能体团队
-
-<p align="center">
-  <img src="../_statics/agent-teams.jpg" alt="Agent Teams Workflow" width="800" />
-</p>
 
 - **共享任务板** — 创建、认领、完成、搜索任务，支持 `blocked_by` 依赖关系
 - **团队邮箱** — 点对点直接消息和广播
@@ -215,7 +211,7 @@ go test -v ./tests/integration/ -timeout 120s    # 集成测试（需要正在�
 
 ## 项目状态
 
-有关详细功能状态（包括已在生产环境测试的内容和仍在进行中的内容），请参阅 [CHANGELOG.md](CHANGELOG.md)。
+有关详细功能状态（包括已在生产环境测试的内容和仍在进行中的内容），请参阅 [CHANGELOG.md](../CHANGELOG.md)。
 
 ## 致谢
 
