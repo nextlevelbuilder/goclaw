@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/nextlevelbuilder/goclaw/internal/audio"
@@ -35,7 +36,7 @@ type Provider struct {
 func NewProvider(cfg Config) *Provider {
 	p := &Provider{
 		apiKey:    cfg.APIKey,
-		apiBase:   cfg.APIBase,
+		apiBase:   strings.TrimRight(cfg.APIBase, "/"),
 		model:     cfg.Model,
 		voice:     cfg.Voice,
 		timeoutMs: cfg.TimeoutMs,

@@ -47,6 +47,28 @@ func TestListVoices_RequestShape(t *testing.T) {
 	}
 }
 
+func TestListVoices_TrailingSlashAPIBase(t *testing.T) {
+	for _, suffix := range []string{"/", "///"} {
+		t.Run(suffix, func(t *testing.T) {
+			var gotPath string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				gotPath = r.URL.Path
+				w.Header().Set("Content-Type", "application/json")
+				w.Write([]byte(`{"system_voice":[],"voice_cloning":[],"voice_generation":[]}`))
+			}))
+			defer srv.Close()
+
+			vl := minimax.NewVoiceLister("test-key", srv.URL+suffix, 5000, uuid.New())
+			if _, err := vl.ListVoices(t.Context()); err != nil {
+				t.Fatalf("ListVoices failed: %v", err)
+			}
+			if gotPath != "/get_voice" {
+				t.Errorf("path: got %q, want /get_voice", gotPath)
+			}
+		})
+	}
+}
+
 func TestListVoices_ParsesAllThreeArrays(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

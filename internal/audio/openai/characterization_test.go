@@ -58,6 +58,28 @@ func TestCharacterization_DefaultOpts(t *testing.T) {
 	assertJSONField(t, m, "input", "hello")
 }
 
+func TestSynthesize_TrailingSlashAPIBase(t *testing.T) {
+	for _, suffix := range []string{"/", "///"} {
+		t.Run(suffix, func(t *testing.T) {
+			var gotPath string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				gotPath = r.URL.Path
+				w.Header().Set("Content-Type", "audio/mpeg")
+				w.Write([]byte("AUDIO"))
+			}))
+			defer srv.Close()
+
+			p := openai.NewProvider(openai.Config{APIKey: "test-key", APIBase: srv.URL + suffix})
+			if _, err := p.Synthesize(t.Context(), "hello", audio.TTSOptions{}); err != nil {
+				t.Fatalf("Synthesize failed: %v", err)
+			}
+			if gotPath != "/audio/speech" {
+				t.Errorf("path: got %q, want /audio/speech", gotPath)
+			}
+		})
+	}
+}
+
 // TestCharacterization_ExplicitVoiceModel verifies the body reflects
 // overridden voice/model without mutating any default path.
 func TestCharacterization_ExplicitVoiceModel(t *testing.T) {
