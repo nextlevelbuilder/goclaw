@@ -2,6 +2,16 @@ package i18n
 
 func init() {
 	register(LocaleEN, map[string]string{
+		// Web search
+		MsgContextDevInvalidRequest:     "invalid Context.dev search request",
+		MsgContextDevUnsupportedFilters: "Context.dev web search supports query and count only",
+		MsgContextDevRequestFailed:      "Context.dev request failed",
+		MsgContextDevHTTPStatus:         "Context.dev returned HTTP %d",
+		MsgContextDevUnreadableResponse: "unreadable or oversized Context.dev response",
+		MsgContextDevInvalidResponse:    "invalid Context.dev response",
+		MsgWebSearchFailed:              "all search providers failed: %v",
+		MsgWebSearchNotConfigured:       "provider %q not configured for this tenant; available: %v",
+
 		// Common validation
 		MsgRequired:         "%s is required",
 		MsgInvalidID:        "invalid %s ID",

@@ -21,6 +21,11 @@ func buildProviderByName(name, apiKey string, maxResults int) SearchProvider {
 		return newBraveSearchProvider(apiKey, maxResults)
 	case searchProviderParallel:
 		return newParallelSearchProvider(maxResults)
+	case searchProviderContextDev:
+		if strings.TrimSpace(apiKey) == "" {
+			return nil
+		}
+		return newContextDevSearchProvider(apiKey, maxResults)
 	case searchProviderSerply:
 		return newSerplySearchProvider(apiKey, maxResults)
 	case searchProviderDuckDuckGo:

@@ -3,6 +3,16 @@ package i18n
 // Message keys for gateway/HTTP error messages.
 // Grouped by domain for easier maintenance.
 const (
+	// Web search
+	MsgContextDevInvalidRequest     = "error.context_dev_invalid_request"
+	MsgContextDevUnsupportedFilters = "error.context_dev_unsupported_filters"
+	MsgContextDevRequestFailed      = "error.context_dev_request_failed"
+	MsgContextDevHTTPStatus         = "error.context_dev_http_status"
+	MsgContextDevUnreadableResponse = "error.context_dev_unreadable_response"
+	MsgContextDevInvalidResponse    = "error.context_dev_invalid_response"
+	MsgWebSearchFailed              = "error.web_search_failed"
+	MsgWebSearchNotConfigured       = "error.web_search_not_configured"
+
 	// --- Common validation ---
 	MsgRequired         = "error.required"          // "%s is required"
 	MsgInvalidID        = "error.invalid_id"        // "invalid %s ID"

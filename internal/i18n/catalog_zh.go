@@ -2,6 +2,16 @@ package i18n
 
 func init() {
 	register(LocaleZH, map[string]string{
+		// Web search
+		MsgContextDevInvalidRequest:     "Context.dev 搜索请求无效",
+		MsgContextDevUnsupportedFilters: "Context.dev 网页搜索仅支持查询词和结果数量",
+		MsgContextDevRequestFailed:      "Context.dev 请求失败",
+		MsgContextDevHTTPStatus:         "Context.dev 返回了 HTTP 状态码 %d",
+		MsgContextDevUnreadableResponse: "Context.dev 响应无法读取或过大",
+		MsgContextDevInvalidResponse:    "Context.dev 响应无效",
+		MsgWebSearchFailed:              "所有搜索服务均失败：%v",
+		MsgWebSearchNotConfigured:       "当前租户未配置搜索服务 %q。可用服务：%v",
+
 		// Common validation
 		MsgRequired:         "%s 是必填项",
 		MsgInvalidID:        "无效的 %s ID",

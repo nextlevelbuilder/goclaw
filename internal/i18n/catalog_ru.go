@@ -2,6 +2,16 @@ package i18n
 
 func init() {
 	register(LocaleRU, map[string]string{
+		// Web search
+		MsgContextDevInvalidRequest:     "Недопустимый поисковый запрос Context.dev",
+		MsgContextDevUnsupportedFilters: "Поиск Context.dev поддерживает только запрос и количество результатов",
+		MsgContextDevRequestFailed:      "Ошибка запроса к Context.dev",
+		MsgContextDevHTTPStatus:         "Context.dev вернул код HTTP %d",
+		MsgContextDevUnreadableResponse: "Ответ Context.dev слишком велик или не читается",
+		MsgContextDevInvalidResponse:    "Некорректный ответ Context.dev",
+		MsgWebSearchFailed:              "Ошибка всех поисковых сервисов: %v",
+		MsgWebSearchNotConfigured:       "Для этого арендатора не настроен провайдер %q. Доступны: %v",
+
 		// Common validation
 		MsgRequired:         "требуется %s",
 		MsgInvalidID:        "неверный ID %s",
