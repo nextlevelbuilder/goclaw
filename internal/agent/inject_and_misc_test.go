@@ -1,8 +1,10 @@
 package agent
 
 import (
+	"context"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/nextlevelbuilder/goclaw/internal/config"
 )
@@ -32,6 +34,30 @@ func TestTruncateForLog_TruncatesLongString(t *testing.T) {
 	}
 	if len(got) != 103 { // 100 + len("...")
 		t.Errorf("truncated length = %d, want 103", len(got))
+	}
+}
+
+func TestTruncateForLog_MultiByteUTF8(t *testing.T) {
+	// 5 CJK runes = 15 bytes; maxLen 5 should NOT truncate.
+	exact := "你好世界啊"
+	if got := truncateForLog(exact, 5); got != exact {
+		t.Errorf("truncateForLog(%q, 5) = %q, want unchanged", exact, got)
+	}
+
+	// 10 CJK runes = 30 bytes; maxLen 4 must keep 4 valid runes + "...".
+	long := "你好世界啊你好世界啊"
+	got := truncateForLog(long, 4)
+	if !utf8.ValidString(got) {
+		t.Fatalf("truncateForLog produced invalid UTF-8: %q", got)
+	}
+	want := "你好世界..."
+	if got != want {
+		t.Errorf("truncateForLog(%q, 4) = %q, want %q", long, got, want)
+	}
+
+	// Empty string stays empty.
+	if got := truncateForLog("", 4); got != "" {
+		t.Errorf("truncateForLog(\"\", 4) = %q, want empty", got)
 	}
 }
 
@@ -69,6 +95,68 @@ func TestProcessInjectedMessage_TruncatesOversizedContent(t *testing.T) {
 	}
 	if !strings.Contains(result.forSession.Content, "[Message truncated]") {
 		t.Error("expected truncation marker in forSession")
+	}
+}
+
+func TestProcessInjectedMessage_MultiByteUTF8Truncation(t *testing.T) {
+	l := &Loop{maxMessageChars: 5}
+
+	// 5 CJK runes (15 bytes) fits within 5-character limit.
+	exact := "你好世界啊"
+	res, ok := l.processInjectedMessage(InjectedMessage{Content: exact, UserID: "u1"}, nil)
+	if !ok {
+		t.Fatal("expected ok=true")
+	}
+	if res.forSession.Content != exact {
+		t.Errorf("forSession.Content = %q, want unchanged %q", res.forSession.Content, exact)
+	}
+
+	// 8 emoji runes (32 bytes) exceeds limit of 5; must truncate cleanly on rune boundary.
+	long := "🚀🔥✨🎯💡🌟🎉✅"
+	res, ok = l.processInjectedMessage(InjectedMessage{Content: long, UserID: "u1"}, nil)
+	if !ok {
+		t.Fatal("expected ok=true")
+	}
+	if !utf8.ValidString(res.forSession.Content) {
+		t.Fatalf("forSession.Content contains invalid UTF-8: %q", res.forSession.Content)
+	}
+	want := "🚀🔥✨🎯💡\n[Message truncated]"
+	if res.forSession.Content != want {
+		t.Errorf("forSession.Content = %q, want %q", res.forSession.Content, want)
+	}
+}
+
+func TestInjectContext_MultiByteUTF8Truncation(t *testing.T) {
+	l := &Loop{maxMessageChars: 5}
+
+	// Empty message stays empty.
+	emptyReq := &RunRequest{Message: ""}
+	if _, err := l.injectContext(context.Background(), emptyReq); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if emptyReq.Message != "" {
+		t.Errorf("empty message changed to %q", emptyReq.Message)
+	}
+
+	// 5 CJK runes (15 bytes) fits within 5-character limit and must not be truncated.
+	exactReq := &RunRequest{Message: "你好世界啊"}
+	if _, err := l.injectContext(context.Background(), exactReq); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if exactReq.Message != "你好世界啊" {
+		t.Errorf("exact-limit UTF-8 message was unexpectedly modified: %q", exactReq.Message)
+	}
+
+	// 8 CJK runes (24 bytes) must truncate to 5 valid runes and report 8 -> 5 characters.
+	longReq := &RunRequest{Message: "你好世界啊一二三"}
+	if _, err := l.injectContext(context.Background(), longReq); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !utf8.ValidString(longReq.Message) {
+		t.Fatalf("truncated req.Message contains invalid UTF-8: %q", longReq.Message)
+	}
+	if !strings.HasPrefix(longReq.Message, "你好世界啊\n\n[System: Message was truncated from 8 to 5 characters") {
+		t.Errorf("unexpected truncated message: %q", longReq.Message)
 	}
 }
 

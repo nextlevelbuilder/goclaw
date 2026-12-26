@@ -52,10 +52,7 @@ func (l *Loop) processToolResult(
 	}
 
 	if result.IsError {
-		errMsg := result.ForLLM
-		if len(errMsg) > 200 {
-			errMsg = errMsg[:200] + "..."
-		}
+		errMsg := truncateForLog(result.ForLLM, 200)
 		slog.Warn("tool error", "agent", l.id, "tool", tc.Name, "error", errMsg)
 	}
 
