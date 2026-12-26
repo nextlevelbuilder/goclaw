@@ -43,26 +43,34 @@ func (f *FlexibleStringSlice) UnmarshalJSON(data []byte) error {
 
 // Config is the root configuration for the GoClaw Gateway.
 type Config struct {
-	DataDir   string          `json:"data_dir,omitempty"` // persistent data directory (default: ~/.goclaw/data)
-	Branding  BrandingConfig  `json:"branding,omitempty"`
-	Agents    AgentsConfig    `json:"agents"`
-	Channels  ChannelsConfig  `json:"channels"`
-	Providers ProvidersConfig `json:"providers"`
-	Gateway   GatewayConfig   `json:"gateway"`
-	Tools     ToolsConfig     `json:"tools"`
-	Skills    SkillsConfig    `json:"skills"`
-	Sessions  SessionsConfig  `json:"sessions"`
-	Database  DatabaseConfig  `json:"database"`
-	Tts       TtsConfig       `json:"tts"`
-	Audio     *AudioConfig    `json:"audio,omitempty"` // optional STT/Music defaults (Phase 3/4)
-	Cron      CronConfig      `json:"cron"`
-	Telemetry TelemetryConfig `json:"telemetry"`
-	Tailscale TailscaleConfig `json:"tailscale"`
-	Bindings  []AgentBinding  `json:"bindings,omitempty"`
-	Hooks     HooksConfig     `json:"hooks"`
-	Packages  PackagesConfig  `json:"packages"` // runtime package mgmt (GitHub updater)
-	Messages  SystemMsgConfig `json:"system_messages,omitempty"`
-	mu        sync.RWMutex
+	DataDir      string             `json:"data_dir,omitempty"` // persistent data directory (default: ~/.goclaw/data)
+	Branding     BrandingConfig     `json:"branding,omitempty"`
+	Agents       AgentsConfig       `json:"agents"`
+	Channels     ChannelsConfig     `json:"channels"`
+	Providers    ProvidersConfig    `json:"providers"`
+	ModelCatalog ModelCatalogConfig `json:"model_catalog,omitzero"`
+	Gateway      GatewayConfig      `json:"gateway"`
+	Tools        ToolsConfig        `json:"tools"`
+	Skills       SkillsConfig       `json:"skills"`
+	Sessions     SessionsConfig     `json:"sessions"`
+	Database     DatabaseConfig     `json:"database"`
+	Tts          TtsConfig          `json:"tts"`
+	Audio        *AudioConfig       `json:"audio,omitempty"` // optional STT/Music defaults (Phase 3/4)
+	Cron         CronConfig         `json:"cron"`
+	Telemetry    TelemetryConfig    `json:"telemetry"`
+	Tailscale    TailscaleConfig    `json:"tailscale"`
+	Bindings     []AgentBinding     `json:"bindings,omitempty"`
+	Hooks        HooksConfig        `json:"hooks"`
+	Packages     PackagesConfig     `json:"packages"` // runtime package mgmt (GitHub updater)
+	Messages     SystemMsgConfig    `json:"system_messages,omitempty"`
+	mu           sync.RWMutex
+}
+
+// ModelCatalogConfig controls the models.dev catalog behind the model pickers.
+// Changes take effect on restart.
+type ModelCatalogConfig struct {
+	URL          string `json:"url,omitempty"`           // mirror of https://models.dev/api.json
+	DisableFetch bool   `json:"disable_fetch,omitempty"` // only use the cached or embedded catalog
 }
 
 // BrandingConfig customizes public app metadata and media used by the web UI.
@@ -645,6 +653,7 @@ func (c *Config) ReplaceFrom(src *Config) {
 	c.Agents = src.Agents
 	c.Channels = src.Channels
 	c.Providers = src.Providers
+	c.ModelCatalog = src.ModelCatalog
 	c.Gateway = src.Gateway
 	c.Tools = src.Tools
 	c.Skills = src.Skills

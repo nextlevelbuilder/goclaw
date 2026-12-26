@@ -6,6 +6,16 @@ All notable changes to GoClaw are documented here. For full documentation, see [
 
 ### Changed
 
+- **Model pickers use the models.dev catalog** — providers covered by
+  [models.dev](https://models.dev) now list its current models instead of lists
+  hardcoded in GoClaw. Deprecated models are hidden; saved models and custom IDs keep
+  working. Custom API bases and uncovered providers are still listed live. The catalog
+  is embedded, refreshed hourly and configurable through `model_catalog` (mirror URL,
+  disable fetching). Desktop onboarding no longer preselects the first listed model.
+
+- **Z.AI default model is now `glm-5.3-flash`** — it replaces `glm-5.2`, which the
+  Coding Plan no longer offers, for Z.AI providers without a chosen model.
+
 - **Bitrix24 channel migrated to imbot v2 messaging API** — outbound text now uses
   `imbot.v2.Chat.Message.send` (replacing `imbot.message.add`); bot verification/lookup
   uses `imbot.v2.Bot.list` (replacing `imbot.bot.list` + the legacy `imbot.list` fallback);

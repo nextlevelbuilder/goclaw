@@ -110,8 +110,8 @@ Supported price units: input, output, cache read, cache write, reasoning, reques
 | perplexity | `https://api.perplexity.ai` | `sonar-pro` | |
 | ollama | `http://localhost:11434/v1` | `llama3.3` | Local/configurable |
 | bailian | `https://coding-intl.dashscope.aliyuncs.com/v1` | `qwen3.5-plus` | Alibaba Coding API |
-| zai | `https://api.z.ai/api/paas/v4` | `glm-5.2` | 1M context, 128K max output |
-| zai-coding | `https://api.z.ai/api/coding/paas/v4` | `glm-5.2` | 1M context, 128K max output |
+| zai | `https://api.z.ai/api/paas/v4` | `glm-5.3-flash` | 1M context, 128K max output; accepts image input (`glm-5.3` is text-only) |
+| zai-coding | `https://api.z.ai/api/coding/paas/v4` | `glm-5.3-flash` | 1M context, 128K max output; accepts image input (`glm-5.3` is text-only) |
 | byteplus | `https://ark.ap-southeast.bytepluses.com/api/v3` | `seed-2-0-lite-260228` | Seed 2.0 models |
 | byteplus_coding | `https://ark.ap-southeast.bytepluses.com/api/coding/v3` | `seed-2-0-lite-260228` | Seed 2.0 Coding Plan |
 
@@ -156,6 +156,30 @@ Set `GOCLAW_REQUESTY_API_KEY` in the environment (keys are created at https://ap
   }
 }
 ```
+
+### Model lists (models.dev)
+
+`GET /v1/providers/{id}/models` and the pickers built on it use the [models.dev](https://models.dev) catalog. Deprecated models are hidden, GoClaw's default comes first when the catalog has it, and the rest are newest first. In the web and desktop agent forms, any other model ID can still be typed in; the CLI only offers the listed models.
+
+| Provider | Source |
+|----------|--------|
+| A provider in models.dev, at its official API base | models.dev |
+| Custom API base (proxy, self-hosted) | The endpoint's own model list, then models.dev if that fails |
+| `openai_compat` | models.dev when the API base is one it knows, otherwise the endpoint |
+| `requesty` | Requesty's API (includes managed policies), then models.dev |
+| `atlascloud`, `api_route`, `yescale`, `byteplus_coding`, `ollama` | The endpoint's own model list |
+| `chatgpt_oauth`, `claude_cli`, `acp` | Built into GoClaw |
+
+MiniMax and DashScope media models are added from a built-in list because models.dev does not have them.
+
+The catalog is embedded in the binary, refreshed hourly in the background, and cached in `{data_dir}/cache/models-dev.json.gz`. A failed refresh keeps the current catalog. Requests to models.dev carry no keys or tenant data.
+
+| Config | Environment | Purpose |
+|--------|-------------|---------|
+| `model_catalog.url` | `GOCLAW_MODEL_CATALOG_URL` | Use a mirror of `https://models.dev/api.json` |
+| `model_catalog.disable_fetch` | `GOCLAW_MODEL_CATALOG_DISABLE_FETCH` | Never contact the catalog URL (air-gapped installs) |
+
+Run `make models-snapshot` before a release to update the embedded copy (`internal/modelsdev/snapshot.json.gz`). It is derived from models.dev, which is [MIT licensed](https://github.com/sst/models.dev/blob/dev/LICENSE) (Copyright (c) 2025 models.dev).
 
 ---
 

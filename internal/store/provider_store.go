@@ -47,7 +47,9 @@ const (
 	// Z.AI defaults.
 	ZaiDefaultAPIBase       = "https://api.z.ai/api/paas/v4"
 	ZaiCodingDefaultAPIBase = "https://api.z.ai/api/coding/paas/v4"
-	ZaiDefaultModel         = "glm-5.2"
+	// Both Z.AI endpoints serve it (the Coding Plan has no glm-5.2) and, unlike
+	// glm-5.3, it accepts image input.
+	ZaiDefaultModel = "glm-5.3-flash"
 
 	// Novita AI defaults.
 	NovitaDefaultAPIBase = "https://api.novita.ai/openai"

@@ -44,6 +44,7 @@ import (
 	mcpbridge "github.com/nextlevelbuilder/goclaw/internal/mcp"
 	mcpoauth "github.com/nextlevelbuilder/goclaw/internal/mcp/oauth"
 	"github.com/nextlevelbuilder/goclaw/internal/media"
+	"github.com/nextlevelbuilder/goclaw/internal/modelsdev"
 	"github.com/nextlevelbuilder/goclaw/internal/orchestration"
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
 	"github.com/nextlevelbuilder/goclaw/internal/scheduler"
@@ -677,6 +678,14 @@ func runGateway() {
 	exportTokenStore := httpapi.InitExportTokenStore()
 	defer exportTokenStore.Stop()
 	agentsH, skillsH, tracesH, mcpH, channelInstancesH, providersH, builtinToolsH, pendingMessagesH, teamEventsH, secureCLIH, secureCLIGrantH, mcpUserCredsH := wireHTTP(pgStores, cfg.Agents.Defaults.Workspace, dataDir, bundledSkillsDir, msgBus, domainBus, toolsReg, providerRegistry, modelReg, permPE.IsOwner, gatewayAddr, mcpToolLister, usageCapSvc, cfg, cfg.Skills)
+	modelCatalog := modelsdev.New(modelsdev.Options{
+		URL:          cfg.ModelCatalog.URL,
+		CachePath:    filepath.Join(dataDir, "cache", "models-dev.json.gz"),
+		DisableFetch: cfg.ModelCatalog.DisableFetch,
+	})
+	if providersH != nil {
+		providersH.SetModelCatalog(modelCatalog)
+	}
 
 	// Wire dependencies for system prompt preview parity.
 	if agentsH != nil {
@@ -1020,6 +1029,7 @@ func runGateway() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
+	modelCatalog.Start(ctx)
 	go backfillTraceCostsAfterPricingSync(ctx, pgStores, snapshotWorker)
 	usagepricing.StartOpenRouterCatalogAutoSync(ctx, pgStores.UsageCaps, usagepricing.DefaultOpenRouterCatalogSyncInterval, func(syncCtx context.Context, _ int) {
 		backfillTraceCostsAfterPricingSync(syncCtx, pgStores, snapshotWorker)

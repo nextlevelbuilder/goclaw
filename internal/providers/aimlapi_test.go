@@ -40,14 +40,3 @@ func TestAIMLAPIProviderSendsAttributionHeaders(t *testing.T) {
 		}
 	}
 }
-
-func TestAIMLAPIChatModelsReturnsCopy(t *testing.T) {
-	models := AIMLAPIChatModels()
-	if len(models) == 0 || models[0] != AIMLAPIDefaultModel {
-		t.Fatalf("models = %v, want default model first", models)
-	}
-	models[0] = "changed"
-	if got := AIMLAPIChatModels()[0]; got != AIMLAPIDefaultModel {
-		t.Fatalf("catalog mutated through returned slice: %q", got)
-	}
-}
