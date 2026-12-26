@@ -203,11 +203,14 @@ func (p *OllamaProvider) Chat(ctx context.Context, req ChatRequest) (*ChatRespon
 			}
 			return nil
 		}
-		if err := p.client.Chat(ctx, p.buildRequest(ctx, req, false), streamFn); err != nil {
-			return nil, fmt.Errorf("%s: chat: %w", p.name, err)
+		err := p.client.Chat(ctx, p.buildRequest(ctx, req, false), streamFn)
+		if err == nil && finalResp == nil {
+			// The body closed cleanly without the final done=true chunk: the
+			// reply is cut short, not finished.
+			err = errors.New("stream ended before done")
 		}
-		if finalResp == nil {
-			finalResp = &ChatResponse{FinishReason: "stop"}
+		if err != nil {
+			return nil, fmt.Errorf("%s: chat: %w", p.name, err)
 		}
 		return finalResp, nil
 	}
