@@ -208,6 +208,27 @@ func TestBuildChainFromStorage(t *testing.T) {
 			wantLen:   1,
 		},
 		{
+			name:     "SearchApi key present → sits before DDG in the default order",
+			tenantID: uuid.New(),
+			override: "",
+			secrets: map[string]string{
+				"tools.web.searchapi.api_key": "test-key-searchapi",
+			},
+			wantNames: []string{"searchapi", "duckduckgo"},
+			wantLen:   2,
+		},
+		{
+			name:     "SearchApi follows Serply in the default order",
+			tenantID: uuid.New(),
+			override: "",
+			secrets: map[string]string{
+				"tools.web.serply.api_key":    "test-key-serply",
+				"tools.web.searchapi.api_key": "test-key-searchapi",
+			},
+			wantNames: []string{"serply", "searchapi", "duckduckgo"},
+			wantLen:   3,
+		},
+		{
 			name:      "explicitly disabled Parallel is skipped",
 			tenantID:  uuid.New(),
 			override:  `{"provider_order":["parallel"],"parallel":{"enabled":false}}`,
