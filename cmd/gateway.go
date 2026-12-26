@@ -826,6 +826,7 @@ func runGateway() {
 
 	// Channel manager
 	channelMgr := channels.NewManager(msgBus)
+	channelMgr.SetReconnectConfig(channels.ReconnectConfigFromConfig(cfg.Channels.Reconnect))
 	channelMgr.SetSystemMessages(systemmessages.NewResolver(cfg))
 	deps.channelMgr = channelMgr
 	server.SetChannelManager(channelMgr)

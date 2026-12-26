@@ -534,3 +534,50 @@ func TestMergeChannelHealthTracksFailureTimelineAndRecovery(t *testing.T) {
 		t.Fatalf("expected cumulative failure count 3, got %d", third.FailureCount)
 	}
 }
+
+func TestMergeChannelHealthPreservesFailureStreakDuringStartingRetry(t *testing.T) {
+	firstFailedAt := time.Date(2026, time.April, 28, 9, 8, 34, 0, time.UTC)
+	retryingAt := firstFailedAt.Add(5 * time.Second)
+	secondFailedAt := retryingAt.Add(2 * time.Second)
+	recoveredAt := secondFailedAt.Add(10 * time.Second)
+
+	first := NewFailedChannelHealthForType(TypeTelegram, "", errors.New(`dial tcp 100.64.0.1:443: i/o timeout`))
+	first.CheckedAt = firstFailedAt
+	first = mergeChannelHealth(ChannelHealth{}, first)
+
+	retrying := NewChannelHealthForType(TypeTelegram, ChannelHealthStateStarting, "Reconnecting", "", ChannelFailureKindUnknown, true)
+	retrying.CheckedAt = retryingAt
+	retrying = mergeChannelHealth(first, retrying)
+
+	if retrying.ConsecutiveFailures != 1 {
+		t.Fatalf("expected consecutive failures preserved during Starting retry, got %d", retrying.ConsecutiveFailures)
+	}
+	if !retrying.FirstFailedAt.Equal(firstFailedAt) {
+		t.Fatalf("expected first_failed_at preserved during Starting retry, got %v", retrying.FirstFailedAt)
+	}
+
+	second := NewFailedChannelHealthForType(TypeTelegram, "", errors.New(`dial tcp 100.64.0.1:443: i/o timeout`))
+	second.CheckedAt = secondFailedAt
+	second = mergeChannelHealth(retrying, second)
+
+	if second.ConsecutiveFailures != 2 {
+		t.Fatalf("expected consecutive failures to increment to 2 after retry failure, got %d", second.ConsecutiveFailures)
+	}
+	if !second.FirstFailedAt.Equal(firstFailedAt) {
+		t.Fatalf("expected first_failed_at to stay %v, got %v", firstFailedAt, second.FirstFailedAt)
+	}
+
+	recovered := NewChannelHealthForType(TypeTelegram, ChannelHealthStateHealthy, "Connected", "", ChannelFailureKindUnknown, false)
+	recovered.CheckedAt = recoveredAt
+	recovered = mergeChannelHealth(second, recovered)
+
+	if recovered.ConsecutiveFailures != 0 {
+		t.Fatalf("expected consecutive failures reset on healthy, got %d", recovered.ConsecutiveFailures)
+	}
+	if !recovered.FirstFailedAt.IsZero() {
+		t.Fatalf("expected first_failed_at cleared on healthy, got %v", recovered.FirstFailedAt)
+	}
+	if recovered.NextRetryAt != nil || recovered.ReconnectAttempt != 0 {
+		t.Fatalf("expected reconnect fields cleared on healthy, got attempt=%d next=%v", recovered.ReconnectAttempt, recovered.NextRetryAt)
+	}
+}

@@ -83,6 +83,18 @@ type Manager struct {
 	mu                  sync.RWMutex
 	contactCollector    *store.ContactCollector
 	systemMessages      *systemmessages.Resolver
+
+	// Automatic background reconnect and lifecycle state (all guarded by mu).
+	reconnectCfg    ReconnectConfig
+	restarter       ChannelRestarter
+	channelCtx      context.Context
+	channelCancel   context.CancelFunc
+	reconnectCtx    context.Context
+	reconnectCancel context.CancelFunc
+	reconnectors    map[string]*channelReconnectState
+	starting        map[string]int
+	channelGen      map[string]uint64
+	reconnectWg     sync.WaitGroup
 }
 
 type asyncTask struct {
@@ -101,9 +113,13 @@ type drainStats struct {
 // Channels are registered externally via RegisterChannel.
 func NewManager(msgBus *bus.MessageBus) *Manager {
 	return &Manager{
-		channels: make(map[string]Channel),
-		health:   make(map[string]ChannelHealth),
-		bus:      msgBus,
+		channels:     make(map[string]Channel),
+		health:       make(map[string]ChannelHealth),
+		bus:          msgBus,
+		reconnectCfg: DefaultReconnectConfig(),
+		reconnectors: make(map[string]*channelReconnectState),
+		starting:     make(map[string]int),
+		channelGen:   make(map[string]uint64),
 	}
 }
 
@@ -111,8 +127,27 @@ func NewManager(msgBus *bus.MessageBus) *Manager {
 // The dispatcher is always started even when no channels exist yet,
 // because channels may be loaded dynamically later via Reload().
 func (m *Manager) StartAll(ctx context.Context) error {
+	type namedChannel struct {
+		name string
+		ch   Channel
+	}
+
 	m.mu.Lock()
-	defer m.mu.Unlock()
+
+	// Create manager-owned lifecycle contexts derived from ctx so StopAll can
+	// cancel background reconnect loops before stopping channels.
+	if m.reconnectCancel != nil {
+		m.reconnectCancel()
+	}
+	if m.channelCancel != nil {
+		m.channelCancel()
+	}
+	channelCtx, channelCancel := context.WithCancel(ctx)
+	reconnectCtx, reconnectCancel := context.WithCancel(ctx)
+	m.channelCtx = channelCtx
+	m.channelCancel = channelCancel
+	m.reconnectCtx = reconnectCtx
+	m.reconnectCancel = reconnectCancel
 
 	// Always start the outbound dispatcher — channels may be added later via Reload().
 	dispatchCtx, cancel := context.WithCancel(ctx)
@@ -126,27 +161,83 @@ func (m *Manager) StartAll(ctx context.Context) error {
 	}()
 
 	if len(m.channels) == 0 {
+		m.mu.Unlock()
 		slog.Warn("no channels enabled")
 		return nil
 	}
 
-	slog.Info("starting all channels")
-
+	entries := make([]namedChannel, 0, len(m.channels))
 	for name, channel := range m.channels {
-		slog.Info("starting channel", "channel", name)
+		m.starting[name]++
 		if hc, ok := channel.(interface{ MarkStarting(string) }); ok {
 			hc.MarkStarting("Starting")
 		}
 		m.syncChannelHealthLocked(name, channel)
-		if err := channel.Start(ctx); err != nil {
-			m.recordChannelStartFailureLocked(name, channel, "", err)
-			slog.Error("failed to start channel", "channel", name, "error", err)
-			continue
-		}
-		m.syncChannelHealthLocked(name, channel)
+		entries = append(entries, namedChannel{name: name, ch: channel})
+	}
+	m.mu.Unlock()
+
+	slog.Info("starting all channels", "count", len(entries))
+
+	var (
+		startWg  sync.WaitGroup
+		started  atomic.Int32
+		failed   atomic.Int32
+		retrying atomic.Int32
+	)
+
+	for _, entry := range entries {
+		startWg.Add(1)
+		go func(name string, channel Channel) {
+			defer startWg.Done()
+			slog.Info("starting channel", "channel", name)
+			err := channel.Start(channelCtx)
+
+			m.mu.Lock()
+			if m.channels[name] != channel {
+				m.endChannelStartLocked(name)
+				m.mu.Unlock()
+				return
+			}
+			if err != nil {
+				m.recordChannelStartFailureLocked(name, channel, "", err)
+				snap := m.health[name]
+				scheduled := false
+				if snap.Retryable {
+					scheduled = m.scheduleReconnectLocked(name)
+					if scheduled {
+						retrying.Add(1)
+					}
+				}
+				m.endChannelStartLocked(name)
+				m.mu.Unlock()
+				failed.Add(1)
+				slog.Error("failed to start channel",
+					"channel", name, "retryable", snap.Retryable, "retrying", scheduled, "error", err)
+				return
+			}
+			m.syncChannelHealthLocked(name, channel)
+			m.endChannelStartLocked(name)
+			m.mu.Unlock()
+			started.Add(1)
+		}(entry.name, entry.ch)
 	}
 
-	slog.Info("all channels started")
+	startWg.Wait()
+
+	startedCount := int(started.Load())
+	failedCount := int(failed.Load())
+	retryingCount := int(retrying.Load())
+	if failedCount == 0 {
+		slog.Info("all channels started", "count", startedCount)
+	} else {
+		slog.Warn("channels started with failures",
+			"started", startedCount,
+			"failed", failedCount,
+			"total", len(entries),
+			"retrying", retryingCount,
+		)
+	}
 	return nil
 }
 
@@ -156,7 +247,34 @@ func (m *Manager) StopAll(ctx context.Context) error {
 	slog.Info("stopping all channels")
 	task := m.dispatchTask
 	m.dispatchTask = nil
+	reconnectCancel := m.reconnectCancel
+	m.reconnectCancel = nil
+	m.reconnectCtx = nil
+	for name := range m.reconnectors {
+		m.cancelReconnectLocked(name)
+	}
 	m.mu.Unlock()
+
+	// Cancel and wait for background reconnect loops before draining/stopping channels
+	// so no retry attempt races with shutdown.
+	if reconnectCancel != nil {
+		reconnectCancel()
+	}
+	reconnectDone := make(chan struct{})
+	go func() {
+		m.reconnectWg.Wait()
+		close(reconnectDone)
+	}()
+	reconnectTimer := time.NewTimer(reconnectShutdownWaitTimeout)
+	select {
+	case <-reconnectDone:
+		reconnectTimer.Stop()
+	case <-reconnectTimer.C:
+		slog.Warn("timed out waiting for channel reconnect loops to stop",
+			"timeout", reconnectShutdownWaitTimeout)
+	case <-ctx.Done():
+		reconnectTimer.Stop()
+	}
 
 	// Signal drain first WITHOUT cancelling dispatchCtx yet, so an in-flight
 	// channel.Send keeps its live context while already-queued bus messages are
@@ -197,6 +315,12 @@ func (m *Manager) StopAll(ctx context.Context) error {
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	if m.channelCancel != nil {
+		m.channelCancel()
+		m.channelCancel = nil
+		m.channelCtx = nil
+	}
 
 	for name, channel := range m.channels {
 		slog.Info("stopping channel", "channel", name)
@@ -247,12 +371,34 @@ func (m *Manager) GetStatus() map[string]any {
 
 	status := make(map[string]any, len(m.health)+len(m.channels))
 	for name, snapshot := range m.health {
-		status[name] = snapshot
+		status[name] = m.attachReconnectStatusLocked(name, snapshot)
 	}
 	for name, channel := range m.channels {
-		status[name] = snapshotChannelHealth(channel)
+		live := snapshotChannelHealth(channel)
+		prev, hasPrev := m.health[name]
+		snap := mergeLiveWithStoredHealth(prev, hasPrev, live)
+		status[name] = m.attachReconnectStatusLocked(name, snap)
 	}
 	return status
+}
+
+func mergeLiveWithStoredHealth(prev ChannelHealth, hasPrev bool, live ChannelHealth) ChannelHealth {
+	if !hasPrev {
+		return live
+	}
+	switch {
+	case live.CheckedAt.After(prev.CheckedAt):
+		return mergeChannelHealth(prev, live)
+	case live.State != prev.State || live.Running != prev.Running:
+		return mergeChannelHealth(prev, live)
+	default:
+		snap := prev
+		if live.ChannelType != "" {
+			snap.ChannelType = live.ChannelType
+		}
+		snap.Running = live.Running
+		return snap
+	}
 }
 
 // GetEnabledChannels returns the names of all enabled channels.
@@ -271,6 +417,37 @@ func (m *Manager) GetEnabledChannels() []string {
 func (m *Manager) RegisterChannel(name string, channel Channel) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.cancelReconnectLocked(name)
+	m.wireChannelLocked(name, channel)
+	m.channels[name] = channel
+	m.channelGen[name]++
+	if hc, ok := channel.(interface{ MarkRegistered(string) }); ok {
+		hc.MarkRegistered("Configured")
+	}
+	m.syncChannelHealthLocked(name, channel)
+}
+
+// ReplaceChannel swaps the registered channel instance for name while preserving
+// its accumulated failure history (used during background reconnect and manual restart).
+func (m *Manager) ReplaceChannel(name string, channel Channel) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.wireChannelLocked(name, channel)
+	if prev, ok := m.health[name]; ok {
+		if rh, ok := channel.(interface{ RestoreHealthHistory(ChannelHealth) }); ok {
+			rh.RestoreHealthHistory(prev)
+		}
+	}
+	m.channels[name] = channel
+	m.channelGen[name]++
+	if hc, ok := channel.(interface{ MarkStarting(string) }); ok {
+		hc.MarkStarting("Reconnecting")
+	}
+	m.syncChannelHealthLocked(name, channel)
+}
+
+func (m *Manager) wireChannelLocked(name string, channel Channel) {
 	// Propagate contact collector to channels that embed BaseChannel.
 	if m.contactCollector != nil {
 		if bc, ok := channel.(interface{ SetContactCollector(*store.ContactCollector) }); ok {
@@ -284,11 +461,15 @@ func (m *Manager) RegisterChannel(name string, channel Channel) {
 			sm.SetSystemMessages(m.systemMessages)
 		}
 	}
-	m.channels[name] = channel
-	if hc, ok := channel.(interface{ MarkRegistered(string) }); ok {
-		hc.MarkRegistered("Configured")
+	if hc, ok := channel.(interface {
+		SetHealthChangeCallback(func(ChannelHealth))
+	}); ok {
+		hc.SetHealthChangeCallback(func(snapshot ChannelHealth) {
+			if snapshot.State == ChannelHealthStateFailed && snapshot.Retryable {
+				go m.handleRuntimeHealthChange(name, channel, snapshot)
+			}
+		})
 	}
-	m.syncChannelHealthLocked(name, channel)
 }
 
 // SetSystemMessages sets the resolver propagated to channels registered now and
@@ -335,6 +516,7 @@ func (m *Manager) recordChannelStartFailureLocked(name string, channel Channel, 
 		summary = info.Summary
 	}
 
+	prev := m.health[name]
 	current := snapshotChannelHealth(channel)
 	if isFailureState(current.State) {
 		if current.ChannelType == "" {
@@ -349,6 +531,10 @@ func (m *Manager) recordChannelStartFailureLocked(name string, channel Channel, 
 		if current.FailureKind == "" {
 			current.FailureKind = info.Kind
 		}
+		if prev.FailureCount > 0 && current.FailureCount <= prev.FailureCount {
+			current.FailureCount = prev.FailureCount + 1
+			current.ConsecutiveFailures = prev.ConsecutiveFailures + 1
+		}
 		m.recordHealthLocked(name, current)
 		return
 	}
@@ -357,7 +543,12 @@ func (m *Manager) recordChannelStartFailureLocked(name string, channel Channel, 
 		MarkFailed(string, string, ChannelFailureKind, bool)
 	}); ok {
 		hc.MarkFailed(summary, info.Detail, info.Kind, info.Retryable)
-		m.syncChannelHealthLocked(name, channel)
+		snap := snapshotChannelHealth(channel)
+		if prev.FailureCount > 0 && snap.FailureCount <= prev.FailureCount {
+			snap.FailureCount = prev.FailureCount + 1
+			snap.ConsecutiveFailures = prev.ConsecutiveFailures + 1
+		}
+		m.recordHealthLocked(name, snap)
 		return
 	}
 
@@ -507,6 +698,8 @@ func (m *Manager) ManageTelegram(ctx context.Context, channelName string, req Te
 func (m *Manager) UnregisterChannel(name string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.cancelReconnectLocked(name)
+	m.channelGen[name]++
 	delete(m.channels, name)
 	delete(m.health, name)
 }

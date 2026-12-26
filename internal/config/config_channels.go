@@ -59,6 +59,16 @@ type TelegramManagerConfig struct {
 	AllowedActions []string `json:"allowed_actions,omitempty"`
 }
 
+// ChannelReconnectConfig controls automatic background retry/reconnect
+// when a channel fails to start or disconnects due to a retryable error.
+type ChannelReconnectConfig struct {
+	Enabled         *bool   `json:"enabled,omitempty"`           // nil => true (enabled by default)
+	InitialDelaySec int     `json:"initial_delay_sec,omitempty"` // initial backoff in seconds (default 5)
+	MaxDelaySec     int     `json:"max_delay_sec,omitempty"`     // maximum backoff cap in seconds (default 300)
+	BackoffFactor   float64 `json:"backoff_factor,omitempty"`    // exponential multiplier >= 1.0 (default 2.0)
+	MaxAttempts     int     `json:"max_attempts,omitempty"`      // max retry attempts; 0 = unlimited (default 0)
+}
+
 // ChannelsConfig contains per-channel configuration.
 type ChannelsConfig struct {
 	Telegram          TelegramConfig           `json:"telegram"`
@@ -70,6 +80,7 @@ type ChannelsConfig struct {
 	ZaloPersonal      ZaloPersonalConfig       `json:"zalo_personal"`
 	Feishu            FeishuConfig             `json:"feishu"`
 	PendingCompaction *PendingCompactionConfig `json:"pending_compaction,omitempty"` // global pending message compaction settings
+	Reconnect         *ChannelReconnectConfig  `json:"reconnect,omitempty"`          // automatic background retry/reconnect settings
 }
 
 type TelegramConfig struct {

@@ -34,6 +34,7 @@ type Channel struct {
 	audioMgr             *audio.Manager              // unified STT via audio.Manager (nil = no STT)
 	contactRefreshMu     sync.Mutex
 	contactRefreshCancel context.CancelFunc
+	addHandlerOnce       sync.Once
 	// pairingService, pairingDebounce, approvedGroups, groupHistory, historyLimit, requireMention
 	// are inherited from channels.BaseChannel.
 }
@@ -82,7 +83,9 @@ func (c *Channel) Start(ctx context.Context) error {
 	c.GroupHistory().StartFlusher()
 	slog.Info("starting discord bot")
 
-	c.session.AddHandler(c.handleMessage)
+	c.addHandlerOnce.Do(func() {
+		c.session.AddHandler(c.handleMessage)
+	})
 
 	if err := c.session.Open(); err != nil {
 		return fmt.Errorf("open discord session: %w", err)
