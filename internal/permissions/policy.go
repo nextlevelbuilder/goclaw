@@ -133,15 +133,13 @@ func (pe *PolicyEngine) CanAccessWithScopes(scopes []Scope, method string) bool 
 //
 // Mapping:
 //
-//	owner            → RoleOwner
-//	admin            → RoleAdmin
+//	owner, admin     → RoleAdmin (tenant-scoped; RoleOwner is deployment-wide
+//	                   and comes only from gateway.owner_ids)
 //	operator, member → RoleOperator
 //	viewer, ""       → RoleViewer
 func RoleFromTenantRole(tenantRole string) Role {
 	switch tenantRole {
-	case "owner":
-		return RoleOwner
-	case "admin":
+	case "owner", "admin":
 		return RoleAdmin
 	case "operator", "member":
 		return RoleOperator
