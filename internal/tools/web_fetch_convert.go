@@ -35,6 +35,7 @@ type converter struct {
 	listDepth int
 	listType  []atom.Atom // stack: atom.Ul / atom.Ol
 	listIndex []int       // ordered list counters
+	itemStart int         // buf length right after a list marker, see atItemStart
 	inLink    bool
 }
 
