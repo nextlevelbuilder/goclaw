@@ -391,22 +391,24 @@ func parseTableRow(line string) []string {
 
 // stripInlineMarkdown removes common inline markdown markers from text.
 // Used for table cells that render inside code blocks where formatting has no effect.
+// Inline code keeps its text as is, and underscores inside words stay.
 var (
-	reStripBoldAsterisks    = regexp.MustCompile(`\*\*(.+?)\*\*`)
-	reStripBoldUnderscores  = regexp.MustCompile(`__(.+?)__`)
-	reStripItalicAsterisk   = regexp.MustCompile(`\*([^*]+)\*`)
-	reStripItalicUnderscore = regexp.MustCompile(`_([^_]+)_`)
-	reStripStrikethrough    = regexp.MustCompile(`~~(.+?)~~`)
-	reStripInlineCode       = regexp.MustCompile("`([^`]+)`")
+	reStripBoldAsterisks  = regexp.MustCompile(`\*\*(.+?)\*\*`)
+	reStripItalicAsterisk = regexp.MustCompile(`\*([^\s*](?:[^*]*[^\s*])?)\*`)
+	reStripStrikethrough  = regexp.MustCompile(`~~(.+?)~~`)
 )
 
 func stripInlineMarkdown(s string) string {
+	inlineCodes := extractInlineCodes(s)
+	s = inlineCodes.text
 	s = reStripBoldAsterisks.ReplaceAllString(s, "$1")
-	s = reStripBoldUnderscores.ReplaceAllString(s, "$1")
+	s = channels.ReplaceUnderscoreBold(s, "", "")
 	s = reStripStrikethrough.ReplaceAllString(s, "$1")
-	s = reStripInlineCode.ReplaceAllString(s, "$1")
 	s = reStripItalicAsterisk.ReplaceAllString(s, "$1")
-	s = reStripItalicUnderscore.ReplaceAllString(s, "$1")
+	s = channels.ReplaceUnderscoreItalic(s, "", "")
+	for i, code := range inlineCodes.codes {
+		s = strings.Replace(s, fmt.Sprintf("\x00IC%d\x00", i), code, 1)
+	}
 	return s
 }
 

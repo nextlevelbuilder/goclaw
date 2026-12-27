@@ -325,6 +325,14 @@ func TestStripInlineMarkdown(t *testing.T) {
 		{"`code`", "code"},
 		{"plain text", "plain text"},
 		{"**bold** and _italic_", "bold and italic"},
+		{"**`code` in bold**", "code in bold"},
+		// Characters that are part of the text, not formatting
+		{"max_retry_count", "max_retry_count"},
+		{"APP__DB__HOST", "APP__DB__HOST"},
+		{"_see_ config_file_v2.yaml", "see config_file_v2.yaml"},
+		{"`__init__`", "__init__"},
+		{"`**kwargs` and `**opts`", "**kwargs and **opts"},
+		{"*.js and *.ts", "*.js and *.ts"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.input, func(t *testing.T) {
