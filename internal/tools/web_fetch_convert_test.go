@@ -107,6 +107,37 @@ func TestHtmlToMarkdown_NestedList(t *testing.T) {
 	}
 }
 
+func TestHtmlToMarkdown_ListItemBlocks(t *testing.T) {
+	tests := []struct {
+		name, html, want string
+	}{
+		{"paragraphs", "<ul>\n<li>\n<p>One</p>\n</li>\n<li><p>Two</p><p>More</p></li></ul>", "- One\n- Two\n\nMore"},
+		{"div", "<ol><li><div>One</div></li><li><div>Two</div></li></ol>", "1. One\n2. Two"},
+		{"heading", "<ul><li><h3>One</h3></li></ul>", "- ### One"},
+		{"nested list first", "<ul><li><ul><li>A1</li></ul></li></ul>", "- \n  - A1"},
+		{"code block first", "<ul><li><pre>x</pre></li></ul>", "- \n\n```\nx\n```"},
+		{"empty item", "<ul><li></li><li>Two</li></ul>", "- \n- Two"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := htmlToMarkdown(tt.html); got != tt.want {
+				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestHtmlToMarkdown_OrderedListStart(t *testing.T) {
+	html := `<ol><li>One</li></ol><pre>make</pre><ol start="2"><li>Two</li><li>Three</li></ol><ol start="x"><li>One</li></ol>`
+	want := "1. One\n\n```\nmake\n```\n2. Two\n3. Three\n1. One"
+	if got := htmlToMarkdown(html); got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if got := htmlToText(html); !strings.Contains(got, "2. Two\n3. Three") {
+		t.Errorf("text mode restarts the numbers: %q", got)
+	}
+}
+
 func TestHtmlToMarkdown_Table(t *testing.T) {
 	html := `<html><body><table><tr><th>Name</th><th>Age</th></tr><tr><td>Alice</td><td>30</td></tr></table></body></html>`
 	got := htmlToMarkdown(html)

@@ -63,8 +63,14 @@ func collapseWhitespace(s string) string {
 	return buf.String()
 }
 
+// atItemStart reports whether nothing follows the current list marker yet, so
+// the first block of <li><p>text</p></li> can go on the marker's line.
+func (c *converter) atItemStart() bool {
+	return c.itemStart > 0 && c.buf.Len() == c.itemStart
+}
+
 func (c *converter) ensureNewline() {
-	if c.buf.Len() == 0 {
+	if c.buf.Len() == 0 || c.atItemStart() {
 		return
 	}
 	s := c.buf.String()
@@ -74,7 +80,7 @@ func (c *converter) ensureNewline() {
 }
 
 func (c *converter) ensureDoubleNewline() {
-	if c.buf.Len() == 0 {
+	if c.buf.Len() == 0 || c.atItemStart() {
 		return
 	}
 	s := c.buf.String()

@@ -2,6 +2,7 @@ package tools
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"golang.org/x/net/html"
@@ -15,10 +16,17 @@ func (c *converter) handleText(n *html.Node) {
 		return
 	}
 	text = collapseWhitespace(text)
+	if c.atItemStart() {
+		text = strings.TrimPrefix(text, " ")
+	}
 	if text == "" {
 		return
 	}
 	if text == " " && c.buf.Len() > 0 {
+		// Whitespace between blocks, such as the line break after </li>
+		if strings.HasSuffix(c.buf.String(), "\n") {
+			return
+		}
 		c.buf.WriteByte(' ')
 		return
 	}
@@ -77,6 +85,7 @@ func (c *converter) handleImage(n *html.Node) {
 }
 
 func (c *converter) handlePre(n *html.Node) {
+	c.itemStart = 0
 	c.ensureDoubleNewline()
 	if c.mode == modeMarkdown {
 		lang := ""
@@ -161,10 +170,16 @@ func (c *converter) handleEmphasis(n *html.Node) {
 }
 
 func (c *converter) handleList(n *html.Node) {
+	c.itemStart = 0
 	c.ensureNewline()
 	c.listDepth++
 	c.listType = append(c.listType, n.DataAtom)
-	c.listIndex = append(c.listIndex, 0)
+	// Steps split by code blocks often continue in a new <ol start="2">.
+	start, err := strconv.Atoi(strings.TrimSpace(getAttr(n, "start")))
+	if err != nil {
+		start = 1
+	}
+	c.listIndex = append(c.listIndex, start-1)
 	c.walkChildren(n)
 	c.listDepth--
 	c.listType = c.listType[:len(c.listType)-1]
@@ -173,6 +188,7 @@ func (c *converter) handleList(n *html.Node) {
 }
 
 func (c *converter) handleListItem(n *html.Node) {
+	c.itemStart = 0
 	c.ensureNewline()
 	indent := strings.Repeat("  ", max(0, c.listDepth-1))
 	c.buf.WriteString(indent)
@@ -184,10 +200,13 @@ func (c *converter) handleListItem(n *html.Node) {
 	} else {
 		c.buf.WriteString("- ")
 	}
+	c.itemStart = c.buf.Len()
 	c.walkChildren(n)
+	c.itemStart = 0
 }
 
 func (c *converter) handleTable(n *html.Node) {
+	c.itemStart = 0
 	c.ensureDoubleNewline()
 	rows := collectTableRows(n, c.mode)
 	if len(rows) == 0 {
