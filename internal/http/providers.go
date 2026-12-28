@@ -864,12 +864,19 @@ func (h *ProvidersHandler) handleUpdateProvider(w http.ResponseWriter, r *http.R
 	// for the new type — prevents SSRF via ACP→non-ACP type switch.
 	typeChanged := candidate.ProviderType != currentProvider.ProviderType
 
-	// A key saved for another provider must never be reused with Xindu.
-	if typeChanged && candidate.ProviderType == store.ProviderXindu {
+	// A change to or from Xindu starts a new connection. Local and
+	// externally authenticated providers can be configured without a key.
+	if typeChanged && (candidate.ProviderType == store.ProviderXindu || currentProvider.ProviderType == store.ProviderXindu) {
 		key, _ := updates["api_key"].(string)
 		if strings.TrimSpace(key) == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T(locale, i18n.MsgRequired, "API key")})
-			return
+			switch candidate.ProviderType {
+			case store.ProviderOllama, store.ProviderVertex, store.ProviderClaudeCLI, store.ProviderACP, store.ProviderChatGPTOAuth:
+				candidate.APIKey = ""
+				updates["api_key"] = ""
+			default:
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T(locale, i18n.MsgRequired, "API key")})
+				return
+			}
 		}
 		if _, supplied := updates["api_base"]; !supplied {
 			candidate.APIBase = ""
