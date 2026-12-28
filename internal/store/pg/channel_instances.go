@@ -166,7 +166,7 @@ func (s *PGChannelInstanceStore) scanInstances(rows *sql.Rows) ([]store.ChannelI
 
 		result = append(result, inst)
 	}
-	return result, nil
+	return result, rows.Err()
 }
 
 func (s *PGChannelInstanceStore) Update(ctx context.Context, id uuid.UUID, updates map[string]any) error {
