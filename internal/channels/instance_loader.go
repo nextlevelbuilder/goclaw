@@ -48,6 +48,9 @@ type InstanceLoader struct {
 	mu                sync.Mutex
 	loaded            map[string]struct{}  // channel names managed by this loader
 	loadedIDs         map[string]uuid.UUID // channel name -> DB instance ID
+	// loadedRows holds, by channel name, the UpdatedAt of each DB row whose channel
+	// was registered. Tenants may share a name, so a name can have several rows.
+	loadedRows map[string]map[uuid.UUID]time.Time
 }
 
 // NewInstanceLoader creates a new InstanceLoader.
@@ -67,6 +70,7 @@ func NewInstanceLoader(
 		pairingSvc: pairingSvc,
 		loaded:     make(map[string]struct{}),
 		loadedIDs:  make(map[string]uuid.UUID),
+		loadedRows: make(map[string]map[uuid.UUID]time.Time),
 	}
 }
 
@@ -118,36 +122,51 @@ func (l *InstanceLoader) LoadAll(ctx context.Context) error {
 	return nil
 }
 
-// Reload stops all managed channels, reloads from DB, and starts new ones.
+// Reload brings the managed channels in line with the DB: it stops channels whose
+// instance was removed, disabled or changed, and starts new and changed ones.
+// Unchanged channels keep running, except those that are down, which are retried.
 // Called on cache invalidation events.
 func (l *InstanceLoader) Reload(ctx context.Context) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	// Stop and unregister old channels
-	for name := range l.loaded {
-		if ch, ok := l.manager.GetChannel(name); ok {
-			if err := ch.Stop(ctx); err != nil {
-				slog.Warn("failed to stop channel instance on reload", "name", name, "error", err)
-			}
-		}
-		l.manager.UnregisterChannel(name)
-	}
-	l.loaded = make(map[string]struct{})
-	l.loadedIDs = make(map[string]uuid.UUID)
-
-	// Brief pause to let external APIs (e.g., Telegram getUpdates) release polling locks.
-	time.Sleep(500 * time.Millisecond)
-
-	// Reload from DB (all tenants — server-internal)
+	// Read the DB first (all tenants — server-internal), so an error leaves the
+	// running channels alone.
 	instances, err := l.store.ListAllEnabled(ctx)
 	if err != nil {
 		slog.Error("failed to reload channel instances", "error", err)
 		return
 	}
 
+	keep := l.unchangedChannels(instances)
+
+	// Stop everything first: a changed instance may take over the name or the
+	// token of another one.
+	stopped := 0
+	for name := range l.loaded {
+		if keep[name] {
+			continue
+		}
+		if ch, ok := l.manager.GetChannel(name); ok {
+			if err := ch.Stop(ctx); err != nil {
+				slog.Warn("failed to stop channel instance on reload", "name", name, "error", err)
+			}
+			stopped++
+		}
+		l.manager.UnregisterChannel(name)
+		l.forget(name)
+	}
+
+	if stopped > 0 {
+		// Brief pause to let external APIs (e.g., Telegram getUpdates) release polling locks.
+		time.Sleep(500 * time.Millisecond)
+	}
+
 	registered := 0
 	for _, inst := range instances {
+		if keep[inst.Name] {
+			continue
+		}
 		// Reload must start channels immediately (StartAll was called at boot, not again).
 		if err := l.loadInstance(ctx, inst, true); err != nil {
 			slog.Error("failed to reload channel instance",
@@ -157,7 +176,40 @@ func (l *InstanceLoader) Reload(ctx context.Context) {
 		registered++
 	}
 
-	slog.Info("channel instances reloaded", "count", registered)
+	slog.Info("channel instances reloaded", "count", registered, "stopped", stopped, "unchanged", len(keep))
+}
+
+// unchangedChannels returns the names of loaded channels that are up and whose
+// DB rows are exactly the ones they were loaded from (caller must hold lock).
+// A row that failed to load is never recorded, so its name is loaded again.
+func (l *InstanceLoader) unchangedChannels(instances []store.ChannelInstanceData) map[string]bool {
+	rows := make(map[string]map[uuid.UUID]time.Time, len(instances))
+	for _, inst := range instances {
+		if rows[inst.Name] == nil {
+			rows[inst.Name] = make(map[uuid.UUID]time.Time)
+		}
+		rows[inst.Name][inst.ID] = inst.UpdatedAt
+	}
+	keep := make(map[string]bool, len(rows))
+	for name, current := range rows {
+		if maps.EqualFunc(current, l.loadedRows[name], time.Time.Equal) && l.isUp(name) {
+			keep[name] = true
+		}
+	}
+	return keep
+}
+
+// isUp reports whether a channel is registered, running and not failed.
+func (l *InstanceLoader) isUp(name string) bool {
+	ch, ok := l.manager.GetChannel(name)
+	return ok && ch.IsRunning() && snapshotChannelHealth(ch).State != ChannelHealthStateFailed
+}
+
+// forget drops the loader's record of a channel (caller must hold lock).
+func (l *InstanceLoader) forget(name string) {
+	delete(l.loadedRows, name)
+	delete(l.loadedIDs, name)
+	delete(l.loaded, name)
 }
 
 // LoadInstanceByID loads or refreshes one enabled channel instance without
@@ -184,8 +236,7 @@ func (l *InstanceLoader) LoadInstanceByID(ctx context.Context, id uuid.UUID) err
 			}
 			l.manager.UnregisterChannel(inst.Name)
 		}
-		delete(l.loaded, inst.Name)
-		delete(l.loadedIDs, inst.Name)
+		l.forget(inst.Name)
 	}
 
 	if !inst.Enabled {
@@ -215,6 +266,7 @@ func (l *InstanceLoader) Stop(ctx context.Context) {
 	}
 	l.loaded = make(map[string]struct{})
 	l.loadedIDs = make(map[string]uuid.UUID)
+	l.loadedRows = make(map[string]map[uuid.UUID]time.Time)
 }
 
 // coerceStringBools converts string "true"/"false" values to JSON booleans
@@ -382,6 +434,10 @@ func (l *InstanceLoader) loadInstance(ctx context.Context, inst store.ChannelIns
 		}
 	}
 	l.manager.RegisterChannel(inst.Name, ch)
+	if l.loadedRows[inst.Name] == nil {
+		l.loadedRows[inst.Name] = make(map[uuid.UUID]time.Time)
+	}
+	l.loadedRows[inst.Name][inst.ID] = inst.UpdatedAt
 
 	// Start the channel if requested (Reload path). LoadAll defers to StartAll.
 	// Bound the wait so one hung Start() can't block Reload()'s mutex and wedge
@@ -426,6 +482,10 @@ func (l *InstanceLoader) startChannelWithTimeout(ctx context.Context, inst store
 		l.manager.RecordHealth(inst.Name, snapshotChannelHealth(ch))
 
 	case <-timer.C:
+		// Forget the row so the next Reload retries it, even if the late Start
+		// still marks the stopped channel healthy.
+		delete(l.loadedRows[inst.Name], inst.ID)
+
 		// Stop the channel in a bounded window so we don't trade one hang for another.
 		stopCtx, stopCancel := context.WithTimeout(context.Background(), 10*time.Second)
 		if err := ch.Stop(stopCtx); err != nil {
