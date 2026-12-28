@@ -16,6 +16,7 @@
     "actions": "Actions"
   },
   "apiKey": {
+    "get": "Get API key",
     "oauthToken": "OAuth Token",
     "notSet": "Not set"
   },

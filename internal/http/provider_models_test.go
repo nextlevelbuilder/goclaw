@@ -822,3 +822,41 @@ func TestProvidersHandlerListProviderModelsOllamaCloudSendsAuthHeader(t *testing
 		t.Errorf("models = %#v, want [{ID: cloud-model:latest}]", result.Models)
 	}
 }
+
+func TestXinduModelsUseKeyCatalog(t *testing.T) {
+	token := setupProvidersAdminToken(t)
+	if got := openAIModelsAPIBase(store.ProviderXindu, ""); got != "https://xindu.xyz/v1" {
+		t.Fatalf("unexpected Xindu base %q", got)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/v1/models" || r.Header.Get("Authorization") != "Bearer xindu-key" {
+			t.Errorf("unexpected model request: %s %s or wrong key", r.Method, r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"data":[{"id":"gemini-4-argon"},{"id":"claude-opus-5-6"}]}`))
+	}))
+	t.Cleanup(server.Close)
+	db := newMockProviderStore()
+	p := &store.LLMProviderData{
+		Name: "custom", ProviderType: store.ProviderXindu, Enabled: true, APIBase: server.URL + "/v1/",
+	}
+	if err := db.CreateProvider(t.Context(), p); err != nil {
+		t.Fatal(err)
+	}
+	handler := NewProvidersHandler(db, newMockSecretsStore(), providers.NewRegistry(nil), "")
+	mux := http.NewServeMux()
+	handler.RegisterRoutes(mux)
+	for _, key := range []string{"", " \t"} {
+		p.APIKey = key
+		if got := handler.registerInMemory(p); got != providerRuntimeMissingCredential {
+			t.Fatalf("registration without key = %s", got)
+		}
+		if _, status := ollamaModelsRequest(t, mux, p.ID, token); status != http.StatusBadRequest {
+			t.Fatalf("missing key status = %d, want 400", status)
+		}
+	}
+	p.APIKey = "xindu-key"
+	result := providerModelsRequest(t, mux, p.ID, token)
+	if len(result.Models) != 2 || result.Models[0].ID != "gemini-4-argon" || result.Models[1].ID != "claude-opus-5-6" {
+		t.Fatalf("unexpected catalog: %+v", result.Models)
+	}
+}

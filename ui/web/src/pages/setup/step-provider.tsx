@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ProviderKeyLink } from "@/pages/providers/provider-key-link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -47,6 +48,7 @@ export function StepProvider({ onComplete, existingProvider }: StepProviderProps
   const isCLI = providerType === "claude_cli";
   // Local Ollama uses no API key — the server accepts any non-empty Bearer value internally
   const isOllama = providerType === "ollama";
+  const needsKey = !isCLI && !isOllama && existingProvider?.provider_type !== providerType;
 
   const handleTypeChange = (value: string) => {
     setProviderType(value);
@@ -97,7 +99,7 @@ export function StepProvider({ onComplete, existingProvider }: StepProviderProps
 
   const handleSubmit = async () => {
     if (isOAuth) return;
-    if (!isEditing && !isCLI && !isOllama && !apiKey.trim()) { setError(t("provider.errors.apiKeyRequired")); return; }
+    if (needsKey && !apiKey.trim()) { setError(t("provider.errors.apiKeyRequired")); return; }
     setLoading(true);
     setError("");
     try {
@@ -198,10 +200,13 @@ export function StepProvider({ onComplete, existingProvider }: StepProviderProps
           ) : (
             <>
               <div className="space-y-2">
-                <Label className="inline-flex items-center gap-1.5">
-                  {t("provider.apiKey")}
-                  <InfoTip text={t("provider.apiKeyHint")} />
-                </Label>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Label className="inline-flex items-center gap-1.5">
+                    {t("provider.apiKey")}
+                    <InfoTip text={t("provider.apiKeyHint")} />
+                  </Label>
+                  <ProviderKeyLink providerType={providerType} />
+                </div>
                 <Input
                   type="password"
                   value={apiKey}
@@ -228,7 +233,7 @@ export function StepProvider({ onComplete, existingProvider }: StepProviderProps
 
           {!isOAuth && (
             <div className="flex justify-end">
-              <Button onClick={handleSubmit} disabled={loading || (!isEditing && !isCLI && !isOllama && !apiKey.trim())}>
+              <Button onClick={handleSubmit} disabled={loading || (needsKey && !apiKey.trim())}>
                 {loading
                   ? isEditing ? t("provider.updating", "Updating...") : t("provider.creating")
                   : isEditing ? t("provider.update", "Update") : t("provider.create")}

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getApiClient } from '../../lib/api'
 import { PROVIDER_TYPES } from '../../constants/providers'
+import { ProviderKeyLink } from '../providers/ProviderKeyLink'
 import { slugify } from '../../lib/slug'
 import { Combobox } from '../common/Combobox'
 import type { ProviderData } from '../../types/provider'
@@ -26,6 +27,7 @@ export function ProviderStep({ existingProvider, onComplete }: ProviderStepProps
 
   const preset = PROVIDER_TYPES.find((t) => t.value === providerType)
   const needsKey = preset?.needsKey ?? true
+  const needsNewKey = needsKey && existingProvider?.provider_type !== providerType
 
   const handleTypeChange = (value: string) => {
     setProviderType(value)
@@ -37,7 +39,7 @@ export function ProviderStep({ existingProvider, onComplete }: ProviderStepProps
   }
 
   const handleSubmit = async () => {
-    if (!isEditing && needsKey && !apiKey.trim()) {
+    if (needsNewKey && !apiKey.trim()) {
       setError(t('common:apiKeyRequired'))
       return
     }
@@ -116,7 +118,10 @@ export function ProviderStep({ existingProvider, onComplete }: ProviderStepProps
       {/* API Key */}
       {needsKey && (
         <div className="space-y-1.5">
-          <label className="block text-sm font-medium text-text-secondary">{t('common:apiKey')}</label>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="block text-sm font-medium text-text-secondary">{t('common:apiKey')}</label>
+            <ProviderKeyLink url={preset?.apiKeyUrl} />
+          </div>
           <input
             type="password"
             value={apiKey}
@@ -150,7 +155,7 @@ export function ProviderStep({ existingProvider, onComplete }: ProviderStepProps
       <div className="flex justify-end">
         <button
           onClick={handleSubmit}
-          disabled={loading || (!isEditing && needsKey && !apiKey.trim())}
+          disabled={loading || (needsNewKey && !apiKey.trim())}
           className="px-6 py-2.5 bg-accent text-white rounded-lg font-medium hover:bg-accent-hover transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-2"
         >
           {loading && <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />}

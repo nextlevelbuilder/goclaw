@@ -447,6 +447,10 @@ func TestProvidersHandlerCreateRejectsIncompatibleEmbeddingDimensions(t *testing
 }
 
 func TestProvidersHandlerCreateAllows1536EmbeddingDimensions(t *testing.T) {
+	saveAndRestoreGlobals(t)
+	dnsResolverFn = stubResolver(map[string][]string{
+		"generativelanguage.googleapis.com": {"203.0.113.50"},
+	})
 	token := setupProvidersAdminToken(t)
 	providerStore := newMockProviderStore()
 	handler := NewProvidersHandler(providerStore, newMockSecretsStore(), nil, "")
@@ -807,5 +811,84 @@ func TestProvidersHandlerUpdateRejectsIncompatibleEmbeddingDimensions(t *testing
 	es := store.ParseEmbeddingSettings(current.Settings)
 	if es == nil || es.Dimensions != 1536 {
 		t.Fatalf("embedding dimensions = %+v, want 1536 preserved", es)
+	}
+}
+
+func TestSwitchToXinduRequiresNewKey(t *testing.T) {
+	token := setupProvidersAdminToken(t)
+	db := newMockProviderStore()
+	p := &store.LLMProviderData{
+		Name: "custom", TenantID: uuid.New(), ProviderType: store.ProviderOpenAICompat,
+		APIKey: "old-key", APIBase: "https://gateway.example.com/v1", Enabled: true,
+	}
+	if err := db.CreateProvider(t.Context(), p); err != nil {
+		t.Fatal(err)
+	}
+	reg := providers.NewRegistry(nil)
+	mux := http.NewServeMux()
+	NewProvidersHandler(db, newMockSecretsStore(), reg, "").RegisterRoutes(mux)
+	for _, tc := range []struct {
+		body string
+		want int
+	}{
+		{`{"provider_type":"xindu"}`, http.StatusBadRequest},
+		{`{"provider_type":"xindu","api_key":"***"}`, http.StatusBadRequest},
+		{`{"provider_type":"xindu","api_key":"new-key"}`, http.StatusOK},
+	} {
+		r := httptest.NewRequest(http.MethodPut, "/v1/providers/"+p.ID.String(), strings.NewReader(tc.body))
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		if w.Code != tc.want {
+			t.Fatalf("update status = %d, want %d: %s", w.Code, tc.want, w.Body.String())
+		}
+	}
+	prov, err := reg.GetForTenant(p.TenantID, p.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := prov.(*providers.OpenAIProvider)
+	if got.APIKey() != "new-key" || got.APIBase() != store.XinduDefaultAPIBase || got.DefaultModel() != store.XinduDefaultModel {
+		t.Fatal("runtime provider did not use the new key and Xindu defaults")
+	}
+}
+
+func TestSwitchFromXinduDoesNotReuseConnection(t *testing.T) {
+	saveAndRestoreGlobals(t)
+	dnsResolverFn = stubResolver(map[string][]string{
+		"router.requesty.ai": {"203.0.113.50"},
+		"xindu.xyz":          {"203.0.113.51"},
+	})
+	token := setupProvidersAdminToken(t)
+	for _, tc := range []struct {
+		name, body, key string
+		status          int
+	}{
+		{"masked", `{"provider_type":"requesty","api_key":"***","api_base":"https://router.requesty.ai/v1"}`, "", http.StatusBadRequest},
+		{"new key", `{"provider_type":"requesty","api_key":"replacement"}`, "replacement", http.StatusOK},
+		{"local", `{"provider_type":"ollama"}`, "", http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := newMockProviderStore()
+			p := &store.LLMProviderData{
+				Name: "custom", TenantID: uuid.New(), ProviderType: store.ProviderXindu,
+				APIKey: "old-key", APIBase: store.XinduDefaultAPIBase, Enabled: true,
+			}
+			if err := db.CreateProvider(t.Context(), p); err != nil {
+				t.Fatal(err)
+			}
+			mux := http.NewServeMux()
+			NewProvidersHandler(db, newMockSecretsStore(), nil, "").RegisterRoutes(mux)
+			r := httptest.NewRequest(http.MethodPut, "/v1/providers/"+p.ID.String(), strings.NewReader(tc.body))
+			r.Header.Set("Authorization", "Bearer "+token)
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, r)
+			if w.Code != tc.status {
+				t.Fatalf("status %d, want %d", w.Code, tc.status)
+			}
+			if tc.status == http.StatusOK && (p.APIKey != tc.key || p.APIBase == store.XinduDefaultAPIBase) {
+				t.Fatal("provider retained the previous connection")
+			}
+		})
 	}
 }

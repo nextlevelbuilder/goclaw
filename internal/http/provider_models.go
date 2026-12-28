@@ -86,7 +86,7 @@ func (h *ProvidersHandler) handleListProviderModels(w http.ResponseWriter, r *ht
 		return
 	}
 
-	if p.APIKey == "" {
+	if strings.TrimSpace(p.APIKey) == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T(locale, i18n.MsgRequired, "API key")})
 		return
 	}
@@ -156,6 +156,8 @@ func openAIModelsAPIBase(providerType, apiBase string) string {
 		return store.APIRouteDefaultAPIBase
 	case store.ProviderRequesty:
 		return store.RequestyDefaultAPIBase
+	case store.ProviderXindu:
+		return store.XinduDefaultAPIBase
 	case store.ProviderKimiCoding:
 		return store.KimiCodingDefaultAPIBase
 	default:

@@ -16,6 +16,7 @@
     "actions": "操作"
   },
   "apiKey": {
+    "get": "获取 API 密钥",
     "oauthToken": "OAuth 令牌",
     "notSet": "未设置"
   },

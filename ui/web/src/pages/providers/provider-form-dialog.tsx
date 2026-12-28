@@ -64,6 +64,7 @@ export function ProviderFormDialog({ open, onOpenChange, onSubmit, existingProvi
   const { register, control, handleSubmit, watch, setValue, reset, formState: { errors, isSubmitting } } = form;
 
   const providerType = watch("providerType");
+  const selectedType = PROVIDER_TYPES.find((pt) => pt.value === providerType);
   const name = watch("name");
 
   const hasClaudeCLI = existingProviders.some((p) => p.provider_type === "claude_cli");
@@ -119,6 +120,7 @@ export function ProviderFormDialog({ open, onOpenChange, onSubmit, existingProvi
 
   const handleProviderTypeChange = (v: string) => {
     setValue("providerType", v, { shouldValidate: true });
+    setValue("apiKey", "");
     const preset = PROVIDER_TYPES.find((pt) => pt.value === v);
     setValue("apiBase", preset?.apiBase || "");
     if (v === "chatgpt_oauth") {
@@ -186,7 +188,7 @@ export function ProviderFormDialog({ open, onOpenChange, onSubmit, existingProvi
                     id="name"
                     {...register("name")}
                     onChange={(e) => setValue("name", slugify(e.target.value), { shouldValidate: true })}
-                    placeholder={t("form.namePlaceholder")}
+                    placeholder={selectedType ? slugify(selectedType.value) : t("form.namePlaceholder")}
                     className="text-base md:text-sm"
                   />
                   {errors.name ? (
@@ -200,7 +202,7 @@ export function ProviderFormDialog({ open, onOpenChange, onSubmit, existingProvi
                   <Input
                     id="displayName"
                     {...register("displayName")}
-                    placeholder={t("form.displayNamePlaceholder")}
+                    placeholder={selectedType?.label ?? t("form.displayNamePlaceholder")}
                     className="text-base md:text-sm"
                   />
                 </div>

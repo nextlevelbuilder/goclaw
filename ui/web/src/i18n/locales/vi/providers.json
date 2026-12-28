@@ -16,6 +16,7 @@
     "actions": "Thao tác"
   },
   "apiKey": {
+    "get": "Lấy API key",
     "oauthToken": "OAuth Token",
     "notSet": "Chưa thiết lập"
   },

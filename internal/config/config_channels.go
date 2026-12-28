@@ -1,5 +1,7 @@
 package config
 
+import "strings"
+
 // ChatBehaviorConfig controls optional human-like channel delivery behavior.
 // Pointer fields allow per-channel overrides to inherit gateway defaults.
 type ChatBehaviorConfig struct {
@@ -280,6 +282,7 @@ type ProvidersConfig struct {
 	AtlasCloud     ProviderConfig  `json:"atlascloud"` // Atlas Cloud (OpenAI-compatible endpoint)
 	APIRoute       ProviderConfig  `json:"api_route"`  // API Route (OpenAI-compatible endpoint)
 	Requesty       ProviderConfig  `json:"requesty"`   // Requesty (OpenAI-compatible router)
+	Xindu          ProviderConfig  `json:"xindu"`      // Xindu (OpenAI-compatible endpoint)
 	OpenRouter     ProviderConfig  `json:"openrouter"`
 	Groq           ProviderConfig  `json:"groq"`
 	Gemini         ProviderConfig  `json:"gemini"`
@@ -362,6 +365,8 @@ func (p *ProvidersConfig) APIBaseForType(providerType string) string {
 		return p.APIRoute.APIBase
 	case "requesty":
 		return p.Requesty.APIBase
+	case "xindu":
+		return p.Xindu.APIBase
 	case "openrouter":
 		return p.OpenRouter.APIBase
 	case "groq":
@@ -412,6 +417,7 @@ func (c *Config) HasAnyProvider() bool {
 		p.AtlasCloud.APIKey != "" ||
 		p.APIRoute.APIKey != "" ||
 		p.Requesty.APIKey != "" ||
+		strings.TrimSpace(p.Xindu.APIKey) != "" ||
 		p.OpenRouter.APIKey != "" ||
 		p.Groq.APIKey != "" ||
 		p.Gemini.APIKey != "" ||

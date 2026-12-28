@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { Combobox } from '../common/Combobox'
 import { Switch } from '../common/Switch'
 import { PROVIDER_TYPES } from '../../constants/providers'
+import { ProviderKeyLink } from './ProviderKeyLink'
 import { slugify } from '../../lib/slug'
 import { providerFormSchema, type ProviderFormData } from '../../schemas/provider.schema'
 import type { ProviderData, ProviderInput } from '../../types/provider'
@@ -41,15 +42,7 @@ export function ProviderFormDialog({ open, onOpenChange, provider, onSubmit }: P
 
   const providerType = watch('providerType')
   const displayName = watch('displayName')
-  const apiBase = watch('apiBase')
-
-  // Auto-set api_base from provider type
   const typeInfo = useMemo(() => PROVIDER_TYPES.find((t) => t.value === providerType), [providerType])
-  useEffect(() => {
-    if (!isEditing && typeInfo?.apiBase && !apiBase) {
-      setValue('apiBase', typeInfo.apiBase)
-    }
-  }, [typeInfo, isEditing, apiBase, setValue])
 
   const name = useMemo(() => {
     if (isEditing) return provider!.name
@@ -85,7 +78,11 @@ export function ProviderFormDialog({ open, onOpenChange, provider, onSubmit }: P
           <label className="text-xs font-medium text-text-secondary">{t('providers:form.providerType').replace(' *', '')}</label>
           <Combobox
             value={providerType}
-            onChange={(v) => setValue('providerType', v, { shouldValidate: true })}
+            onChange={(v) => {
+              setValue('providerType', v, { shouldValidate: true })
+              setValue('apiBase', PROVIDER_TYPES.find((p) => p.value === v)?.apiBase ?? '')
+              setValue('apiKey', '')
+            }}
             options={typeOptions}
             placeholder={t('common:selectProvider')}
             disabled={isEditing}
@@ -115,9 +112,12 @@ export function ProviderFormDialog({ open, onOpenChange, provider, onSubmit }: P
 
         {/* API Key */}
         <div className="space-y-1">
-          <label className="text-xs font-medium text-text-secondary">
-            {t('providers:form.apiKey')} {isEditing && <span className="text-text-muted font-normal">({t('providers:form.apiKeyEditPlaceholder').toLowerCase()})</span>}
-          </label>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="text-xs font-medium text-text-secondary">
+              {t('providers:form.apiKey')} {isEditing && <span className="text-text-muted font-normal">({t('providers:form.apiKeyEditPlaceholder').toLowerCase()})</span>}
+            </label>
+            <ProviderKeyLink url={typeInfo?.apiKeyUrl} />
+          </div>
           <input
             type="password"
             {...register('apiKey')}

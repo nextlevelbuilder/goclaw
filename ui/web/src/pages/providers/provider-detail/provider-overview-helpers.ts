@@ -11,6 +11,7 @@ export const NO_EMBEDDING_TYPES = new Set([
   "acp",
   "chatgpt_oauth",
   "anthropic_native",
+  "xindu",
 ]);
 
 export const SIMPLE_REASONING_LEVELS = new Set(["off", "low", "medium", "high"]);

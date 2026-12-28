@@ -294,7 +294,7 @@ func (h *ProvidersHandler) registerInMemory(p *store.LLMProviderData) providerRu
 		h.providerReg.RegisterForTenant(p.TenantID, prov)
 		return providerRuntimeRegistered
 	}
-	if p.APIKey == "" {
+	if strings.TrimSpace(p.APIKey) == "" {
 		return providerRuntimeMissingCredential
 	}
 	apiBase := h.resolveAPIBase(p)
@@ -417,6 +417,11 @@ func openAIProviderDefaults(providerType, apiBase string) (string, string) {
 			apiBase = store.RequestyDefaultAPIBase
 		}
 		return apiBase, store.RequestyDefaultModel
+	case store.ProviderXindu:
+		if apiBase == "" {
+			apiBase = store.XinduDefaultAPIBase
+		}
+		return apiBase, store.XinduDefaultModel
 	default:
 		return apiBase, ""
 	}
@@ -858,6 +863,25 @@ func (h *ProvidersHandler) handleUpdateProvider(w http.ResponseWriter, r *http.R
 	// When provider_type changes, existing api_base must also pass validation
 	// for the new type — prevents SSRF via ACP→non-ACP type switch.
 	typeChanged := candidate.ProviderType != currentProvider.ProviderType
+
+	// A change to or from Xindu starts a new connection. Local and
+	// externally authenticated providers can be configured without a key.
+	if typeChanged && (candidate.ProviderType == store.ProviderXindu || currentProvider.ProviderType == store.ProviderXindu) {
+		key, _ := updates["api_key"].(string)
+		if strings.TrimSpace(key) == "" {
+			switch candidate.ProviderType {
+			case store.ProviderOllama, store.ProviderVertex, store.ProviderClaudeCLI, store.ProviderACP, store.ProviderChatGPTOAuth:
+				candidate.APIKey = ""
+				updates["api_key"] = ""
+			default:
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T(locale, i18n.MsgRequired, "API key")})
+				return
+			}
+		}
+		if _, supplied := updates["api_base"]; !supplied {
+			candidate.APIBase = ""
+		}
+	}
 
 	if apiBase, ok := updates["api_base"]; ok {
 		if s, _ := apiBase.(string); s != "" {

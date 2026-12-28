@@ -630,3 +630,28 @@ func TestLoad_CronJobTimeout_EnvOverridesFile(t *testing.T) {
 		t.Fatalf("env should override file: got %v, want 30m", got)
 	}
 }
+
+func TestLoad_XinduProviderSecrets(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json5")
+	if err := os.WriteFile(path, []byte(`{"providers":{"xindu":{"api_key":"file-key"}}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GOCLAW_XINDU_API_KEY", "env-key")
+	t.Setenv("GOCLAW_XINDU_BASE_URL", "https://gateway.example.com/v1")
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.HasAnyProvider() || cfg.Providers.Xindu.APIKey != "env-key" || cfg.Providers.APIBaseForType("xindu") != "https://gateway.example.com/v1" {
+		t.Fatal("Xindu environment overrides were not applied")
+	}
+	masked := cfg.MaskedCopy()
+	if masked.Providers.Xindu.APIKey != secretMask {
+		t.Fatal("Xindu key was not masked")
+	}
+	masked.StripMaskedSecrets()
+	cfg.StripSecrets()
+	if masked.Providers.Xindu.APIKey != "" || cfg.Providers.Xindu.APIKey != "" {
+		t.Fatal("Xindu key was not stripped")
+	}
+}

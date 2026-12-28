@@ -100,6 +100,7 @@ Supported price units: input, output, cache read, cache write, reasoning, reques
 | api_route | `https://global.api-route.com/v1` | `gpt-5.4-mini` | API Route branded OpenAI-compatible endpoint |
 | openrouter | `https://openrouter.ai/api/v1` | `anthropic/claude-sonnet-5.5` | Model must contain `/` |
 | requesty | `https://router.requesty.ai/v1` | `openai/gpt-4o-mini` | Requesty router; regional bases such as `https://router.eu.requesty.ai/v1` |
+| xindu | `https://xindu.xyz/v1` | `gpt-6.3-astra` | OpenAI-compatible Chat Completions |
 | groq | `https://api.groq.com/openai/v1` | `llama-3.3-70b-versatile` | |
 | deepseek | `https://api.deepseek.com/v1` | `deepseek-chat` | |
 | gemini | `https://generativelanguage.googleapis.com/v1beta/openai` | `gemini-3.6-flash` | Skips empty content fields |
@@ -156,6 +157,12 @@ Set `GOCLAW_REQUESTY_API_KEY` in the environment (keys are created at https://ap
   }
 }
 ```
+
+### Xindu setup
+
+[Get an API key from Xindu](https://xindu.xyz), then choose **Xindu** in the setup wizard or set `GOCLAW_XINDU_API_KEY`. The model picker lists the models available to that key through `GET /v1/models`. Chat requests use `POST /v1/chat/completions`.
+
+Use `GOCLAW_XINDU_BASE_URL` or `providers.xindu.api_base` to override the endpoint. To use Xindu for an agent, set its provider to `xindu` and choose a model from the list.
 
 ---
 

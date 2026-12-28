@@ -127,6 +127,7 @@ func runProvidersAdd() {
 		{"Atlas Cloud", "atlascloud"},
 		{"API Route", "api_route"},
 		{"Requesty", "requesty"},
+		{"Xindu", "xindu"},
 		{"OpenRouter", "openrouter"},
 		{"DashScope (Alibaba)", "dashscope"},
 		{"OpenAI-compatible", "openai_compat"},
@@ -145,7 +146,7 @@ func runProvidersAdd() {
 	}
 
 	// Step 3: API key
-	apiKey, err := promptPassword("API key", "will be encrypted at rest")
+	apiKey, err := promptPassword("API key", providerKeyHint(providerType))
 	if err != nil || apiKey == "" {
 		fmt.Println("Cancelled.")
 		return
@@ -154,7 +155,7 @@ func runProvidersAdd() {
 	// Step 4: Base URL (pre-fill per type, editable)
 	defaultURL := defaultBaseURL(providerType)
 	baseURL := ""
-	if providerType == "openai_compat" || providerType == "atlascloud" || providerType == "api_route" || providerType == "requesty" {
+	if hasEditableBaseURL(providerType) {
 		baseURL, err = promptString("Base URL", "e.g. https://api.example.com/v1", defaultURL)
 		if err != nil {
 			fmt.Println("Cancelled.")
@@ -162,17 +163,7 @@ func runProvidersAdd() {
 		}
 	}
 
-	body := map[string]any{
-		"name":          name,
-		"provider_type": providerType,
-		"api_key":       apiKey,
-		"enabled":       true,
-	}
-	if baseURL != "" {
-		body["base_url"] = baseURL
-	}
-
-	resp, err := gatewayHTTPPost("/v1/providers", body)
+	resp, err := createGatewayProvider(name, providerType, apiKey, baseURL)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error creating provider: %v\n", err)
 		os.Exit(1)
@@ -307,6 +298,35 @@ func runProviderVerify(providerID, model string) {
 	fmt.Printf("FAILED\n  %s\n", msg)
 }
 
+// createGatewayProvider is shared by setup and providers add.
+func createGatewayProvider(name, providerType, apiKey, baseURL string) (map[string]any, error) {
+	body := map[string]any{
+		"name":          name,
+		"provider_type": providerType,
+		"api_key":       apiKey,
+		"enabled":       true,
+	}
+	if baseURL != "" {
+		body["api_base"] = baseURL
+	}
+	return gatewayHTTPPost("/v1/providers", body)
+}
+
+func providerKeyHint(providerType string) string {
+	if providerType == store.ProviderXindu {
+		return "Get an API key at https://xindu.xyz"
+	}
+	return "will be encrypted at rest"
+}
+
+func hasEditableBaseURL(providerType string) bool {
+	switch providerType {
+	case store.ProviderOpenAICompat, store.ProviderAtlasCloud, store.ProviderAPIRoute, store.ProviderRequesty, store.ProviderXindu:
+		return true
+	}
+	return false
+}
+
 // defaultBaseURL returns the default API base URL for a provider type.
 func defaultBaseURL(providerType string) string {
 	switch providerType {
@@ -320,6 +340,8 @@ func defaultBaseURL(providerType string) string {
 		return store.APIRouteDefaultAPIBase
 	case "requesty":
 		return store.RequestyDefaultAPIBase
+	case store.ProviderXindu:
+		return store.XinduDefaultAPIBase
 	case "openrouter":
 		return "https://openrouter.ai/api/v1"
 	case "dashscope":

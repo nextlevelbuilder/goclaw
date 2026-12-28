@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { Save, ChevronDown, ChevronRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { ProviderKeyLink } from "@/pages/providers/provider-key-link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -20,6 +21,7 @@ const KNOWN_PROVIDERS = [
   { key: "api_route", label: "API Route", envKey: "GOCLAW_API_ROUTE_API_KEY" },
   { key: "openrouter", label: "OpenRouter", envKey: "GOCLAW_OPENROUTER_API_KEY" },
   { key: "requesty", label: "Requesty", envKey: "GOCLAW_REQUESTY_API_KEY" },
+  { key: "xindu", label: "Xindu", envKey: "GOCLAW_XINDU_API_KEY" },
   { key: "groq", label: "Groq", envKey: "GOCLAW_GROQ_API_KEY" },
   { key: "gemini", label: "Gemini", envKey: "GOCLAW_GEMINI_API_KEY" },
   { key: "deepseek", label: "DeepSeek", envKey: "GOCLAW_DEEPSEEK_API_KEY" },
@@ -113,7 +115,10 @@ export function ProvidersSection({ data, onSave, saving }: Props) {
                 {isOpen && (
                   <div className="space-y-3 border-t px-3 py-3">
                     <div className="grid gap-1.5">
-                      <Label>{t("providers.apiKey")}</Label>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <Label>{t("providers.apiKey")}</Label>
+                        <ProviderKeyLink providerType={p.key} />
+                      </div>
                       <Input
                         type="password"
                         value={entry.api_key ?? ""}

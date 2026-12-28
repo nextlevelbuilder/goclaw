@@ -39,6 +39,7 @@ const (
 	ProviderAtlasCloud      = "atlascloud"      // Atlas Cloud (OpenAI-compatible endpoint)
 	ProviderAPIRoute        = "api_route"       // API Route (OpenAI-compatible endpoint)
 	ProviderRequesty        = "requesty"        // Requesty (OpenAI-compatible router)
+	ProviderXindu           = "xindu"           // Xindu (OpenAI-compatible endpoint)
 
 	// MiniMax defaults.
 	MiniMaxDefaultAPIBase = "https://api.minimax.io/v1"
@@ -77,6 +78,10 @@ const (
 	// can be set through api_base.
 	RequestyDefaultAPIBase = "https://router.requesty.ai/v1"
 	RequestyDefaultModel   = "openai/gpt-4o-mini"
+
+	// Xindu defaults.
+	XinduDefaultAPIBase = "https://xindu.xyz/v1"
+	XinduDefaultModel   = "gpt-6.3-astra"
 )
 
 // Vertex AI constants live in internal/providers/vertex.go to avoid a store→providers import cycle
@@ -115,6 +120,7 @@ var ValidProviderTypes = map[string]bool{
 	ProviderAtlasCloud:      true,
 	ProviderAPIRoute:        true,
 	ProviderRequesty:        true,
+	ProviderXindu:           true,
 }
 
 // VertexProviderSettings holds Vertex-specific config stored in llm_providers.settings JSONB.
@@ -287,6 +293,7 @@ var NoEmbeddingTypes = map[string]bool{
 	ProviderClaudeCLI:       true,
 	ProviderChatGPTOAuth:    true,
 	ProviderVertex:          true, // Vertex embeddings live on a different native endpoint, not on /endpoints/openapi
+	ProviderXindu:           true, // The preset only supports chat and model discovery.
 }
 
 // ProviderStore manages LLM providers.
