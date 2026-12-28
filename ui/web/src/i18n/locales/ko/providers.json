@@ -16,6 +16,7 @@
     "actions": "작업"
   },
   "apiKey": {
+    "get": "API 키 발급",
     "oauthToken": "OAuth 토큰",
     "notSet": "설정되지 않음"
   },

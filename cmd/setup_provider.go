@@ -50,6 +50,7 @@ func addProvider() {
 		{"Atlas Cloud", "atlascloud"},
 		{"API Route", "api_route"},
 		{"Requesty", "requesty"},
+		{"Xindu", "xindu"},
 		{"OpenRouter", "openrouter"},
 		{"DashScope (Alibaba)", "dashscope"},
 		{"OpenAI-compatible", "openai_compat"},
@@ -64,39 +65,22 @@ func addProvider() {
 		return
 	}
 
-	apiKey, err := promptPassword("API key", "will be encrypted at rest")
+	apiKey, err := promptPassword("API key", providerKeyHint(providerType))
 	if err != nil || apiKey == "" {
 		fmt.Println("  Skipped (no API key).")
 		return
 	}
 
 	baseURL := ""
-	if providerType == "openai_compat" || providerType == "atlascloud" || providerType == "api_route" || providerType == "requesty" {
-		defaultURL := ""
-		if providerType == "atlascloud" {
-			defaultURL = "https://api.atlascloud.ai/v1"
-		} else if providerType == "api_route" {
-			defaultURL = "https://global.api-route.com/v1"
-		} else if providerType == "requesty" {
-			defaultURL = "https://router.requesty.ai/v1"
-		}
+	if hasEditableBaseURL(providerType) {
+		defaultURL := defaultBaseURL(providerType)
 		baseURL, err = promptString("Base URL", "e.g. https://api.example.com/v1", defaultURL)
 		if err != nil {
 			return
 		}
 	}
 
-	body := map[string]any{
-		"name":          name,
-		"provider_type": providerType,
-		"api_key":       apiKey,
-		"enabled":       true,
-	}
-	if baseURL != "" {
-		body["base_url"] = baseURL
-	}
-
-	resp, err := gatewayHTTPPost("/v1/providers", body)
+	resp, err := createGatewayProvider(name, providerType, apiKey, baseURL)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "  Error: %v\n", err)
 		return

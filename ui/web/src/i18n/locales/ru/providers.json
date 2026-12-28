@@ -16,6 +16,7 @@
     "actions": "Действия"
   },
   "apiKey": {
+    "get": "Получить API-ключ",
     "oauthToken": "Токен OAuth",
     "notSet": "Не задан"
   },

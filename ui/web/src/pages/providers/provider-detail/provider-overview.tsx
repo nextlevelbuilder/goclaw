@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ProviderKeyLink } from "@/pages/providers/provider-key-link";
 import { Link } from "react-router";
 import {
   Copy,
@@ -279,7 +280,10 @@ export function ProviderOverview({ provider, onUpdate }: ProviderOverviewProps) 
         <section className="space-y-3 rounded-lg border p-3 sm:p-4 overflow-hidden">
           <h3 className="text-sm font-medium">{t("detail.apiKeySection")}</h3>
           <div className="space-y-2">
-            <Label htmlFor="apiKey">{t("form.apiKey")}</Label>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Label htmlFor="apiKey">{t("form.apiKey")}</Label>
+              <ProviderKeyLink providerType={provider.provider_type} />
+            </div>
             <Input id="apiKey" type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={t("form.apiKeyEditPlaceholder")} className="text-base md:text-sm" />
             <p className="text-xs text-muted-foreground">{t("form.apiKeySetHint")}</p>
           </div>

@@ -1,6 +1,7 @@
 import { Controller } from "react-hook-form";
 import type { UseFormRegister, FieldErrors, Control } from "react-hook-form";
 import { useTranslation } from "react-i18next";
+import { ProviderKeyLink } from "@/pages/providers/provider-key-link";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -43,7 +44,10 @@ export function ProviderStandardFormFields({
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor="apiKey">{t("form.apiKey")}</Label>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Label htmlFor="apiKey">{t("form.apiKey")}</Label>
+          <ProviderKeyLink providerType={providerType} />
+        </div>
         <Input
           id="apiKey"
           type="password"

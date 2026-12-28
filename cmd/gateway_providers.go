@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -74,6 +75,13 @@ func registerProviders(registry *providers.Registry, cfg *config.Config, modelRe
 		prov.WithSiteInfo("https://goclaw.sh", "GoClaw")
 		registry.Register(prov)
 		slog.Info("registered provider", "name", "requesty")
+	}
+
+	if key := strings.TrimSpace(cfg.Providers.Xindu.APIKey); key != "" {
+		base, model := openAIProviderDefaults(store.ProviderXindu, cfg.Providers.Xindu.APIBase)
+		registry.Register(providers.NewOpenAIProvider(store.ProviderXindu, key, base, model).
+			WithProviderType(store.ProviderXindu))
+		slog.Info("registered provider", "name", store.ProviderXindu)
 	}
 
 	if cfg.Providers.OpenRouter.APIKey != "" {
@@ -384,7 +392,7 @@ func registerProvidersFromDB(registry *providers.Registry, provStore store.Provi
 			continue
 		}
 
-		if p.APIKey == "" {
+		if strings.TrimSpace(p.APIKey) == "" {
 			continue
 		}
 		// Fall back to config/env api_base when DB provider has none set.
@@ -516,6 +524,11 @@ func openAIProviderDefaults(providerType, apiBase string) (string, string) {
 			apiBase = store.RequestyDefaultAPIBase
 		}
 		return apiBase, store.RequestyDefaultModel
+	case store.ProviderXindu:
+		if apiBase == "" {
+			apiBase = store.XinduDefaultAPIBase
+		}
+		return apiBase, store.XinduDefaultModel
 	default:
 		return apiBase, ""
 	}
