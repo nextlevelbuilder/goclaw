@@ -140,8 +140,8 @@ func (p *OpenAIProvider) chatStreamOnce(ctx context.Context, req ChatRequest, on
 			userOnChunk(chunk)
 		}
 	}
-	// Keyed by tc.Index. A slot holds more than one call when a provider
-	// reuses an index for the next parallel call; the last one is being filled.
+	// A provider may reuse one index for multiple parallel calls. Keep
+	// them in arrival order and use the last call for deltas without an ID.
 	accumulators := make(map[int][]*toolCallAccumulator)
 	normalizer := newControlOutputNormalizer(req.Tools)
 	var textToolCalls []ToolCall
@@ -231,6 +231,15 @@ func (p *OpenAIProvider) chatStreamOnce(ctx context.Context, req ChatRequest, on
 			var acc *toolCallAccumulator
 			if calls := accumulators[tc.Index]; len(calls) > 0 {
 				acc = calls[len(calls)-1]
+				// Interleaved fragments can refer back to an earlier call.
+				if tc.ID != "" && tc.ID != acc.ID {
+					for _, prev := range calls[:len(calls)-1] {
+						if prev.ID == tc.ID {
+							acc = prev
+							break
+						}
+					}
+				}
 			}
 			// Some OpenAI-compatible servers send every parallel call with the
 			// same index. A different id plus a function name starts a new call.

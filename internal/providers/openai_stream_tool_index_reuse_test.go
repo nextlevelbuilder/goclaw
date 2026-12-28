@@ -45,3 +45,34 @@ func TestChatStream_ParallelToolCallsSharingIndex(t *testing.T) {
 		}
 	}
 }
+
+// A gateway may reuse index 0 even when it interleaves two calls. The
+// continuation's id identifies which call owns the next argument fragment.
+func TestChatStream_InterleavedToolCallsSharingIndex(t *testing.T) {
+	t.Parallel()
+
+	server := newOpenAISSEServer(t, []string{
+		`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_a","function":{"name":"lookup","arguments":"{\"city\":"}}]}}]}` + "\n\n",
+		`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_b","function":{"name":"lookup","arguments":"{\"city\":"}}]}}]}` + "\n\n",
+		`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_a","function":{"arguments":"\"Hanoi\"}"}}]}}]}` + "\n\n",
+		`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_b","function":{"arguments":"\"Paris\"}"}}]}}]}` + "\n\n",
+		`data: {"choices":[{"finish_reason":"tool_calls","delta":{}}]}` + "\n\n",
+		"data: [DONE]\n\n",
+	})
+	p := newTestOpenAIProvider(server.URL)
+	result, err := p.ChatStream(t.Context(), ChatRequest{
+		Messages: []Message{{Role: "user", Content: "Look up Hanoi and Paris"}},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.ToolCalls) != 2 {
+		t.Fatalf("got %d tool calls, want 2", len(result.ToolCalls))
+	}
+	for i, want := range []struct{ id, city string }{{"call_a", "Hanoi"}, {"call_b", "Paris"}} {
+		got := result.ToolCalls[i]
+		if got.ID != want.id || got.ParseError != "" || got.Arguments["city"] != want.city {
+			t.Errorf("call %d = %+v, want %s for %s", i, got, want.id, want.city)
+		}
+	}
+}
