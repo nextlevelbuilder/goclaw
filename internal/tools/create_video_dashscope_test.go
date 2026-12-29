@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/nextlevelbuilder/goclaw/internal/security"
 )
 
 func TestDashScopeBaseHost(t *testing.T) {
@@ -101,6 +103,13 @@ func TestCallDashScopeImageGen_SyncChoices(t *testing.T) {
 }
 
 func TestCallDashScopeVideoGen_AsyncSuccess(t *testing.T) {
+	// The fake provider and its fake CDN both live on the loopback test server;
+	// enable the test-only SSRF bypass for this fixture.
+	security.SetAllowLoopbackForTest(true)
+	defer security.SetAllowLoopbackForTest(false)
+	restoreAllow := security.SetOperatorAllowlistForTest("127.0.0.0/8")
+	defer restoreAllow()
+
 	origInterval := dashScopeVideoPollInterval
 	dashScopeVideoPollInterval = time.Millisecond
 	defer func() { dashScopeVideoPollInterval = origInterval }()

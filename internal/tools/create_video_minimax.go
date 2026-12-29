@@ -14,6 +14,9 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
 )
 
+// minimaxVideoPollInterval is the delay between task polls (overridable in tests).
+var minimaxVideoPollInterval = 10 * time.Second
+
 // callMinimaxVideoGen calls the MiniMax video generation API (async with task polling).
 // Image-to-video is not supported by MiniMax — image data is ignored.
 // Flow: POST /video_generation → poll /query/video_generation → download from file retrieve.
@@ -92,14 +95,13 @@ func callMinimaxVideoGen(ctx context.Context, apiKey, apiBase, model string, par
 	// 2. Poll until done (max ~6 minutes, poll every 10s).
 	pollURL := base + "/query/video_generation?task_id=" + submitResp.TaskID
 	const maxPolls = 40
-	const pollInterval = 10 * time.Second
 
 	var fileID string
 	for i := range maxPolls {
 		select {
 		case <-ctx.Done():
 			return nil, nil, ctx.Err()
-		case <-time.After(pollInterval):
+		case <-time.After(minimaxVideoPollInterval):
 		}
 
 		pollReq, err := http.NewRequestWithContext(ctx, "GET", pollURL, nil)
@@ -193,28 +195,11 @@ func callMinimaxVideoGen(ctx context.Context, apiKey, apiBase, model string, par
 	downloadURL := fileResp.File.DownloadURL
 	slog.Info("create_video: MiniMax downloading video", "url", downloadURL)
 
-	// 4. Download the video.
-	dlReq, err := http.NewRequestWithContext(ctx, "GET", downloadURL, nil)
+	// 4. Download the video through the shared SSRF-safe boundary: downloadURL
+	// comes from the provider response and must never reach internal hosts.
+	videoBytes, err := downloadProviderMedia(ctx, downloadURL, nil)
 	if err != nil {
-		return nil, nil, fmt.Errorf("create download request: %w", err)
+		return nil, nil, err
 	}
-
-	dlClient := &http.Client{} // timeout governed by chain context
-	dlResp, err := dlClient.Do(dlReq)
-	if err != nil {
-		return nil, nil, fmt.Errorf("download video: %w", err)
-	}
-	defer dlResp.Body.Close()
-
-	if dlResp.StatusCode != http.StatusOK {
-		dlBody, _ := io.ReadAll(dlResp.Body)
-		return nil, nil, fmt.Errorf("download error %d: %s", dlResp.StatusCode, truncateBytes(dlBody, 300))
-	}
-
-	videoBytes, err := limitedReadAll(dlResp.Body, maxMediaDownloadBytes)
-	if err != nil {
-		return nil, nil, fmt.Errorf("read video data: %w", err)
-	}
-
 	return videoBytes, nil, nil
 }

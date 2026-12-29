@@ -111,7 +111,7 @@ func callDashScopeVideoGen(ctx context.Context, apiKey, apiBase, model, prompt s
 
 	// Handle synchronous video_url if returned directly.
 	if submitResp.Output.VideoURL != "" {
-		return downloadDashScopeVideo(ctx, submitResp.Output.VideoURL, client)
+		return downloadDashScopeVideo(ctx, submitResp.Output.VideoURL)
 	}
 	if submitResp.Output.TaskID == "" {
 		return nil, nil, fmt.Errorf("no task_id in DashScope video response: %s", truncateBytes(respBody, 300))
@@ -175,7 +175,7 @@ func dashScopePollVideoTask(ctx context.Context, apiKey, apiBase, taskID string,
 			if taskResp.Output.VideoURL == "" {
 				return nil, nil, fmt.Errorf("DashScope video task %s succeeded but no video_url returned", taskID)
 			}
-			return downloadDashScopeVideo(ctx, taskResp.Output.VideoURL, client)
+			return downloadDashScopeVideo(ctx, taskResp.Output.VideoURL)
 		case "FAILED", "CANCELED":
 			if taskResp.Output.Message != "" {
 				return nil, nil, fmt.Errorf("DashScope video task %s %s: %s", taskID, taskResp.Output.TaskStatus, taskResp.Output.Message)
@@ -189,26 +189,11 @@ func dashScopePollVideoTask(ctx context.Context, apiKey, apiBase, taskID string,
 	return nil, nil, fmt.Errorf("DashScope video task %s timed out after %d polls", taskID, maxPolls)
 }
 
-func downloadDashScopeVideo(ctx context.Context, videoURL string, client *http.Client) ([]byte, *providers.Usage, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, videoURL, nil)
+func downloadDashScopeVideo(ctx context.Context, videoURL string) ([]byte, *providers.Usage, error) {
+	// Provider-returned video_url is untrusted: use the shared SSRF-safe downloader.
+	videoBytes, err := downloadProviderMedia(ctx, videoURL, nil)
 	if err != nil {
-		return nil, nil, fmt.Errorf("create download request: %w", err)
-	}
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, nil, fmt.Errorf("download video: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return nil, nil, fmt.Errorf("download error %d: %s", resp.StatusCode, truncateBytes(body, 300))
-	}
-
-	videoBytes, err := limitedReadAll(resp.Body, maxMediaDownloadBytes)
-	if err != nil {
-		return nil, nil, fmt.Errorf("read video data: %w", err)
+		return nil, nil, err
 	}
 	return videoBytes, nil, nil
 }
