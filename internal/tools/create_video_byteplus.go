@@ -13,6 +13,9 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
 )
 
+// bytePlusVideoPollInterval is the delay between task polls (overridable in tests).
+var bytePlusVideoPollInterval = 1 * time.Second
+
 // bytePlusVideoRunEndpoint derives the Seedance video generation submit endpoint.
 // Media endpoints always use the standard /api/v3 path (not /api/coding/v3).
 func bytePlusVideoRunEndpoint(apiBase string) string {
@@ -97,13 +100,12 @@ func bytePlusVideoPollTask(ctx context.Context, apiKey, apiBase, taskID string, 
 	slog.Info("create_video: BytePlus Seedance task started, polling", "task_id", taskID)
 
 	const maxPolls = 300
-	const pollInterval = 1 * time.Second
 
 	for i := range maxPolls {
 		select {
 		case <-ctx.Done():
 			return nil, nil, ctx.Err()
-		case <-time.After(pollInterval):
+		case <-time.After(bytePlusVideoPollInterval):
 		}
 
 		pollReq, err := http.NewRequestWithContext(ctx, "GET", statusURL, nil)
@@ -155,29 +157,12 @@ func bytePlusVideoPollTask(ctx context.Context, apiKey, apiBase, taskID string, 
 	return nil, nil, fmt.Errorf("BytePlus video task %s timed out after %d polls", taskID, maxPolls)
 }
 
-// bytePlusDownloadVideo downloads a video from a URL and returns the raw bytes.
+// bytePlusDownloadVideo downloads a provider-returned video URL through the
+// shared SSRF-safe media downloader and returns the raw bytes.
 func bytePlusDownloadVideo(ctx context.Context, videoURL string) ([]byte, *providers.Usage, error) {
-	req, err := http.NewRequestWithContext(ctx, "GET", videoURL, nil)
+	videoBytes, err := downloadProviderMedia(ctx, videoURL, nil)
 	if err != nil {
-		return nil, nil, fmt.Errorf("create download request: %w", err)
+		return nil, nil, err
 	}
-
-	client := &http.Client{}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, nil, fmt.Errorf("download video: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return nil, nil, fmt.Errorf("download error %d: %s", resp.StatusCode, truncateBytes(body, 300))
-	}
-
-	videoBytes, err := limitedReadAll(resp.Body, maxMediaDownloadBytes)
-	if err != nil {
-		return nil, nil, fmt.Errorf("read video data: %w", err)
-	}
-
 	return videoBytes, nil, nil
 }

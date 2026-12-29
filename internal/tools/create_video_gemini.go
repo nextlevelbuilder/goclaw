@@ -14,6 +14,9 @@ import (
 	"github.com/nextlevelbuilder/goclaw/internal/providers"
 )
 
+// geminiVideoPollInterval is the delay between operation polls (overridable in tests).
+var geminiVideoPollInterval = 10 * time.Second
+
 // callGeminiVideoGen uses the Gemini predictLongRunning API for Veo video generation.
 // Supports both text-to-video and image-to-video (Veo 3.1+).
 // Flow: POST predictLongRunning → poll operation → download video from URI.
@@ -91,14 +94,13 @@ func (t *CreateVideoTool) callGeminiVideoGen(ctx context.Context, apiKey, apiBas
 	// 2. Poll operation until done (max ~6 minutes, poll every 10s).
 	pollURL := fmt.Sprintf("%s/%s", nativeBase, opResp.Name)
 	const maxPolls = 40
-	const pollInterval = 10 * time.Second
 
 	var doneBody []byte
 	for i := range maxPolls {
 		select {
 		case <-ctx.Done():
 			return nil, nil, ctx.Err()
-		case <-time.After(pollInterval):
+		case <-time.After(geminiVideoPollInterval):
 		}
 
 		pollReq, err := http.NewRequestWithContext(ctx, "GET", pollURL, nil)
@@ -184,28 +186,12 @@ func (t *CreateVideoTool) callGeminiVideoGen(ctx context.Context, apiKey, apiBas
 
 	slog.Info("create_video: downloading video", "uri", videoURI)
 
-	dlReq, err := http.NewRequestWithContext(ctx, "GET", videoURI, nil)
+	// Provider-returned URI is untrusted: route through the shared SSRF-safe
+	// downloader, keeping the Gemini API key header for authenticated CDN URLs.
+	headers := http.Header{"X-Goog-Api-Key": []string{apiKey}}
+	videoBytes, err := downloadProviderMedia(ctx, videoURI, headers)
 	if err != nil {
-		return nil, nil, fmt.Errorf("create download request: %w", err)
+		return nil, nil, err
 	}
-	dlReq.Header.Set("x-goog-api-key", apiKey)
-
-	dlClient := &http.Client{} // timeout governed by chain context
-	dlResp, err := dlClient.Do(dlReq)
-	if err != nil {
-		return nil, nil, fmt.Errorf("download video: %w", err)
-	}
-	defer dlResp.Body.Close()
-
-	if dlResp.StatusCode != http.StatusOK {
-		dlBody, _ := io.ReadAll(dlResp.Body)
-		return nil, nil, fmt.Errorf("download error %d: %s", dlResp.StatusCode, truncateBytes(dlBody, 300))
-	}
-
-	videoBytes, err := limitedReadAll(dlResp.Body, maxMediaDownloadBytes)
-	if err != nil {
-		return nil, nil, fmt.Errorf("read video data: %w", err)
-	}
-
 	return videoBytes, nil, nil
 }
