@@ -129,5 +129,22 @@
     "saveFailed": "자격 증명 저장 실패",
     "deleteFailed": "자격 증명 삭제 실패",
     "mergeHint": "채팅 사용자(Telegram, Discord 등)는 연락처 페이지를 통해 먼저 테넌트 사용자로 병합되어야 사용자별 자격 증명을 가질 수 있습니다."
+  },
+  "connections": {
+    "title": "연결된 계정",
+    "description": "에이전트가 사용자를 대신해 사용하는 서비스에 로그인합니다.",
+    "emptyTitle": "연결할 서비스가 없습니다",
+    "emptyDescription": "관리자가 본인 로그인이 필요한 서비스를 아직 추가하지 않았습니다.",
+    "connect": "연결",
+    "reconnect": "다시 로그인",
+    "disconnect": "연결 해제",
+    "connected": "연결됨",
+    "notConnected": "연결 안 됨",
+    "expired": "로그인이 만료됨",
+    "waiting": "로그인 대기 중...",
+    "popupBlocked": "이 사이트의 팝업을 허용한 후 다시 시도하세요.",
+    "loadFailed": "연결 목록을 불러올 수 없습니다.",
+    "connectFailed": "연결할 수 없습니다",
+    "disconnectFailed": "연결을 해제할 수 없습니다"
   }
 }

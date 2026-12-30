@@ -17,6 +17,12 @@ export function RequireAdmin({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+/** Renders `admin` for admin role or higher, `other` for everyone else. */
+export function RoleSwitch({ admin, other }: { admin: React.ReactNode; other: React.ReactNode }) {
+  const role = useAuthStore((s) => s.role);
+  return <>{hasMinRole(role, "admin") ? admin : other}</>;
+}
+
 /** Renders children only if user has admin or operator role or higher. */
 export function RequireOperator({ children }: { children: React.ReactNode }) {
   const role = useAuthStore((s) => s.role);

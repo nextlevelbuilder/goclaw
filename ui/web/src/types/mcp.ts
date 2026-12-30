@@ -92,6 +92,15 @@ export interface MCPAgentGrant {
   created_at: string;
 }
 
+/** A per-user OAuth server as seen by the signed-in user. */
+export interface MCPOAuthConnection {
+  server_id: string;
+  name: string;
+  display_name?: string;
+  connected: boolean;
+  expired?: boolean;
+}
+
 export interface MCPUserCredentialStatus {
   has_credentials: boolean;
   has_api_key: boolean;

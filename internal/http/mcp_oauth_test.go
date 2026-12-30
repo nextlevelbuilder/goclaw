@@ -61,7 +61,11 @@ func (m *mockMCPServerForOAuth) GetServerByName(_ context.Context, _ string) (*s
 	return nil, fmt.Errorf("not implemented")
 }
 func (m *mockMCPServerForOAuth) ListServers(_ context.Context) ([]store.MCPServerData, error) {
-	return nil, fmt.Errorf("not implemented")
+	var out []store.MCPServerData
+	for _, srv := range m.servers {
+		out = append(out, *srv)
+	}
+	return out, nil
 }
 func (m *mockMCPServerForOAuth) UpdateServer(_ context.Context, _ uuid.UUID, _ map[string]any) error {
 	return nil
@@ -1152,5 +1156,60 @@ func TestHandleDiscoverSuccess(t *testing.T) {
 	}
 	if resp.AuthorizationEndpoint == "" {
 		t.Error("expected authorization_endpoint in response")
+	}
+}
+
+func TestOAuthConnectionsListsOnlyPerUserServersAndOwnToken(t *testing.T) {
+	mcpStore := newMockMCPServerForOAuth()
+	oauthStore := newMockOAuthTokenStore()
+	h, _ := newTestMCPOAuthHandler(t, mcpStore, oauthStore, &mockPoolEvictor{}, &mockEventBus{})
+
+	add := func(name string, enabled, perUser bool, authType string) uuid.UUID {
+		id := uuid.New()
+		mcpStore.servers[id] = &store.MCPServerData{
+			BaseModel:              store.BaseModel{ID: id},
+			Name:                   name,
+			URL:                    "https://secret.example.com/mcp",
+			APIKey:                 "server-secret",
+			Enabled:                enabled,
+			RequireUserCredentials: perUser,
+			Settings:               json.RawMessage(`{"oauth":{"auth_type":"` + authType + `"}}`),
+		}
+		return id
+	}
+	mine := add("mine", true, true, "oauth")
+	add("shared", true, false, "oauth")
+	add("disabled", false, true, "oauth")
+	add("static", true, true, "")
+
+	past := time.Now().Add(-time.Hour)
+	oauthStore.perUser[mine.String()+":alice"] = &store.MCPOAuthToken{RefreshToken: "r", ExpiresAt: &past}
+
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+	for user, connected := range map[string]bool{"alice": true, "bob": false} {
+		req := adminRequest(http.MethodGet, "/v1/mcp/oauth/connections", nil)
+		req.Header.Set("X-GoClaw-User-Id", user)
+		req.Header.Set("X-GoClaw-Tenant-Id", store.MasterTenantID.String())
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: status = %d, body = %s", user, rec.Code, rec.Body)
+		}
+		if strings.Contains(rec.Body.String(), "secret") {
+			t.Fatalf("%s: response leaks server config: %s", user, rec.Body)
+		}
+		var body struct {
+			Connections []oauthConnection `json:"connections"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if len(body.Connections) != 1 || body.Connections[0].Name != "mine" {
+			t.Fatalf("%s: connections = %+v, want only \"mine\"", user, body.Connections)
+		}
+		if body.Connections[0].Connected != connected {
+			t.Fatalf("%s: connected = %v, want %v", user, body.Connections[0].Connected, connected)
+		}
 	}
 }

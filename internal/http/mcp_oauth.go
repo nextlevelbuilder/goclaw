@@ -83,6 +83,7 @@ func (h *MCPOAuthHandler) RegisterRoutes(mux *http.ServeMux) {
 	// discover only previews AS metadata for a server config — keep it admin-only.
 	mux.HandleFunc("POST /v1/mcp/oauth/start", requireAuth("", h.handleStart))
 	mux.HandleFunc("GET /v1/mcp/oauth/callback", h.handleCallback)
+	mux.HandleFunc("GET /v1/mcp/oauth/connections", requireAuth("", h.handleConnections))
 	mux.HandleFunc("GET /v1/mcp/oauth/status/{id}", requireAuth("", h.handleStatus))
 	mux.HandleFunc("DELETE /v1/mcp/oauth/token/{id}", requireAuth("", h.handleRevoke))
 	mux.HandleFunc("POST /v1/mcp/oauth/discover/{id}", requireAuth(permissions.RoleAdmin, h.handleDiscover))
@@ -194,7 +195,8 @@ func (h *MCPOAuthHandler) handleStart(w http.ResponseWriter, r *http.Request) {
 	if !h.authorizeOAuthScope(w, r, req.UserID) {
 		return
 	}
-	if req.ServerID == "" || req.MCPURL == "" {
+	// mcp_url may be omitted for a per-user token: the server's own URL is used.
+	if req.ServerID == "" || (req.UserID == "" && req.MCPURL == "") {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "server_id and mcp_url are required"})
 		return
 	}
@@ -213,6 +215,12 @@ func (h *MCPOAuthHandler) handleStart(w http.ResponseWriter, r *http.Request) {
 	if err != nil || srv == nil {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "MCP server not found"})
 		return
+	}
+
+	// A per-user flow always targets the configured server URL, so a user cannot
+	// point discovery and client registration at a URL of their own choosing.
+	if req.UserID != "" {
+		req.MCPURL = srv.URL
 	}
 
 	// Parse server OAuth settings up front — they decide whether to auto-discover the
@@ -588,6 +596,73 @@ func (h *MCPOAuthHandler) publishOAuthComplete(flow *mcpoauth.PendingFlow, statu
 			Error:            errMsg,
 		},
 	)
+}
+
+// --- GET /v1/mcp/oauth/connections ---
+
+// oauthConnection is what a regular user may see of a server they sign in to.
+// It deliberately omits URL, headers, env and API key.
+type oauthConnection struct {
+	ServerID    string `json:"server_id"`
+	Name        string `json:"name"`
+	DisplayName string `json:"display_name,omitempty"`
+	Connected   bool   `json:"connected"`
+	Expired     bool   `json:"expired,omitempty"`
+}
+
+// handleConnections lists the enabled per-user OAuth servers of the caller's
+// tenant, with the state of the caller's own token.
+func (h *MCPOAuthHandler) handleConnections(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	locale := store.LocaleFromContext(ctx)
+	tenantID := store.TenantIDFromContext(ctx)
+	userID := store.UserIDFromContext(ctx)
+	connections := []oauthConnection{}
+	if userID == "" || tenantID == uuid.Nil {
+		writeJSON(w, http.StatusOK, map[string]any{"connections": connections})
+		return
+	}
+
+	servers, err := h.mcpStore.ListServers(ctx)
+	if err != nil {
+		slog.Error("mcp.oauth.list_connections", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": i18n.T(locale, i18n.MsgFailedToList, "servers")})
+		return
+	}
+
+	for _, srv := range servers {
+		if !srv.Enabled || !isPerUserOAuth(srv) {
+			continue
+		}
+		tok, err := h.oauthStore.GetUserOAuthToken(ctx, srv.ID, tenantID, userID)
+		if err != nil {
+			slog.Error("mcp.oauth.list_connections", "server", srv.Name, "error", err)
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": i18n.T(locale, i18n.MsgFailedToList, "servers")})
+			return
+		}
+		conn := oauthConnection{ServerID: srv.ID.String(), Name: srv.Name, DisplayName: srv.DisplayName}
+		if tok != nil {
+			// An expired access token with a refresh token is renewed on next use.
+			conn.Expired = tok.RefreshToken == "" && tok.ExpiresAt != nil && time.Now().After(*tok.ExpiresAt)
+			conn.Connected = !conn.Expired
+		}
+		connections = append(connections, conn)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"connections": connections})
+}
+
+// isPerUserOAuth reports whether each user must sign in to the server themselves.
+func isPerUserOAuth(srv store.MCPServerData) bool {
+	var settings struct {
+		RequireUserCredentials bool `json:"require_user_credentials"`
+		OAuth                  struct {
+			AuthType string `json:"auth_type"`
+		} `json:"oauth"`
+	}
+	if len(srv.Settings) == 0 || json.Unmarshal(srv.Settings, &settings) != nil {
+		return false
+	}
+	return settings.OAuth.AuthType == "oauth" && (srv.RequireUserCredentials || settings.RequireUserCredentials)
 }
 
 // --- GET /v1/mcp/oauth/status/{id} ---

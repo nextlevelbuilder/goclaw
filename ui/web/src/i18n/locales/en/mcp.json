@@ -170,5 +170,22 @@
     "saveFailed": "Failed to save credentials",
     "deleteFailed": "Failed to delete credentials",
     "mergeHint": "Chat users (Telegram, Discord, etc.) must be merged into a tenant user first via Contacts page before they can have per-user credentials."
+  },
+  "connections": {
+    "title": "Connected accounts",
+    "description": "Sign in to the services your agents use on your behalf.",
+    "emptyTitle": "Nothing to connect",
+    "emptyDescription": "Your administrator has not added a service that needs your own sign-in.",
+    "connect": "Connect",
+    "reconnect": "Sign in again",
+    "disconnect": "Disconnect",
+    "connected": "Connected",
+    "notConnected": "Not connected",
+    "expired": "Sign-in expired",
+    "waiting": "Waiting for sign-in...",
+    "popupBlocked": "Allow pop-ups for this site, then try again.",
+    "loadFailed": "Could not load your connections.",
+    "connectFailed": "Could not connect",
+    "disconnectFailed": "Could not disconnect"
   }
 }

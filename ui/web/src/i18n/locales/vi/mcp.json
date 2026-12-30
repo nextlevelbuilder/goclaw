@@ -170,5 +170,22 @@
     "saveFailed": "Lưu credentials thất bại",
     "deleteFailed": "Xóa credentials thất bại",
     "mergeHint": "Người dùng chat (Telegram, Discord...) cần được gộp vào tenant user qua trang Contacts trước khi có thể thiết lập credentials riêng."
+  },
+  "connections": {
+    "title": "Tài khoản đã kết nối",
+    "description": "Đăng nhập vào các dịch vụ mà agent sử dụng thay bạn.",
+    "emptyTitle": "Không có dịch vụ cần kết nối",
+    "emptyDescription": "Quản trị viên chưa thêm dịch vụ nào cần bạn tự đăng nhập.",
+    "connect": "Kết nối",
+    "reconnect": "Đăng nhập lại",
+    "disconnect": "Ngắt kết nối",
+    "connected": "Đã kết nối",
+    "notConnected": "Chưa kết nối",
+    "expired": "Phiên đăng nhập đã hết hạn",
+    "waiting": "Đang chờ đăng nhập...",
+    "popupBlocked": "Hãy cho phép cửa sổ bật lên cho trang này rồi thử lại.",
+    "loadFailed": "Không tải được danh sách kết nối.",
+    "connectFailed": "Không kết nối được",
+    "disconnectFailed": "Không ngắt kết nối được"
   }
 }

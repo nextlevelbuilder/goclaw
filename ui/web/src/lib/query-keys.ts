@@ -34,6 +34,7 @@ export const queryKeys = {
   },
   mcp: {
     all: ["mcp"] as const,
+    connections: ["mcp", "connections"] as const,
   },
   channels: {
     all: ["channels"] as const,
