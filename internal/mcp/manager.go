@@ -49,6 +49,8 @@ type connParams struct {
 	env     map[string]string
 	url     string
 	headers map[string]string
+
+	authHeader authHeaderFunc // OAuth only
 }
 
 // serverState tracks a single MCP server connection.
@@ -260,6 +262,7 @@ type resolvedServer struct {
 	env          map[string]string
 	headers      map[string]string
 	hasUserCreds bool
+	oauthCtx     func(context.Context) context.Context // nil unless OAuth
 }
 
 // resolveServerCredentials merges server defaults with per-user credentials.
@@ -360,6 +363,8 @@ func (m *Manager) resolveServerCredentials(ctx context.Context, info store.MCPAc
 		}
 	}
 
+	var oauthCtx func(context.Context) context.Context
+
 	// OAuth-enabled servers: the OAuth token is the ONLY source of Authorization.
 	// Require a valid token — if none is available (not authorized yet / refresh
 	// failed / OAuth subsystem absent), skip the server so it is NOT loaded into the
@@ -383,6 +388,9 @@ func (m *Manager) resolveServerCredentials(ctx context.Context, info store.MCPAc
 			headers = make(map[string]string)
 		}
 		headers["Authorization"] = "Bearer " + token
+		oauthCtx = func(ctx context.Context) context.Context {
+			return WithOAuthToken(ctx, m.oauthTokenProvider, srv.ID, tenantID, oauthUserID)
+		}
 	}
 
 	// Per-user credentials change connection params → can't share pool connection.
@@ -400,6 +408,7 @@ func (m *Manager) resolveServerCredentials(ctx context.Context, info store.MCPAc
 		env:          env,
 		headers:      headers,
 		hasUserCreds: hasUserCreds,
+		oauthCtx:     oauthCtx,
 	}
 }
 
@@ -410,6 +419,9 @@ func (m *Manager) resolveServerCredentials(ctx context.Context, info store.MCPAc
 func (m *Manager) connectAndFilter(ctx context.Context, rs *resolvedServer) error {
 	srv := rs.info.Server
 	hints := ParseToolHints(srv.Settings)
+	if rs.oauthCtx != nil {
+		ctx = rs.oauthCtx(ctx)
+	}
 
 	if m.pool != nil && !rs.hasUserCreds {
 		// Pool mode: acquire shared connection, create per-agent BridgeTools

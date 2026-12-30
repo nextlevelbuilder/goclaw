@@ -198,7 +198,7 @@ func discoverRawTools(ctx context.Context, transportType, command string, args [
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	client, err := createClient(transportType, command, args, env, url, headers)
+	client, err := createClient(transportType, command, args, env, url, headers, nil)
 	if err != nil {
 		return nil, fmt.Errorf("create client: %w", err)
 	}

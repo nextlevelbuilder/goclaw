@@ -202,8 +202,14 @@ func (l *Loop) getUserMCPTools(ctx context.Context, userID string) []tools.Tool 
 			slog.Debug("mcp.oauth_token_injected", "server", srv.Name, "user", userID, "tenant", l.tenantID)
 		}
 
+		connCtx := ctx
+		if hasOAuthCreds {
+			// The pooled connection outlives this token.
+			connCtx = mcpbridge.WithOAuthToken(ctx, l.mcpOAuthTokenProvider, srv.ID, l.tenantID, userID)
+		}
+
 		// Acquire user-keyed pool connection
-		entry, err := l.mcpPool.AcquireUser(ctx, l.tenantID, srv.Name, userID,
+		entry, err := l.mcpPool.AcquireUser(connCtx, l.tenantID, srv.Name, userID,
 			srv.Transport, srv.Command, args, env, srv.URL, headers, srv.TimeoutSec)
 		if err != nil {
 			if isUnauthorized401(err) && uc != nil {
