@@ -731,6 +731,14 @@ func runGateway() {
 		}
 	}
 
+	// Create the channel manager before wiring HTTP handlers: the message
+	// webhook endpoint and its admin tester require it. Starting channels
+	// still happens later, after they have all been registered.
+	channelMgr := channels.NewManager(msgBus)
+	channelMgr.SetSystemMessages(systemmessages.NewResolver(cfg))
+	deps.channelMgr = channelMgr
+	server.SetChannelManager(channelMgr)
+
 	// Wire all server.Set*Handler() calls via extracted helper.
 	deps.wireHTTPHandlersOnServer(
 		httpHandlers{
@@ -823,12 +831,6 @@ func runGateway() {
 			}))
 		})
 	}
-
-	// Channel manager
-	channelMgr := channels.NewManager(msgBus)
-	channelMgr.SetSystemMessages(systemmessages.NewResolver(cfg))
-	deps.channelMgr = channelMgr
-	server.SetChannelManager(channelMgr)
 
 	// Wire channel member resolver into permission grant paths (WS + HTTP) so
 	// file_writer grants coming from the Web UI auto-enrich their metadata.
