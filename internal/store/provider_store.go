@@ -76,7 +76,7 @@ const (
 	// Requesty defaults. Regional endpoints (e.g. https://router.eu.requesty.ai/v1)
 	// can be set through api_base.
 	RequestyDefaultAPIBase = "https://router.requesty.ai/v1"
-	RequestyDefaultModel   = "openai/gpt-4o-mini"
+	RequestyDefaultModel   = "openai/gpt-6-luna"
 )
 
 // Vertex AI constants live in internal/providers/vertex.go to avoid a store→providers import cycle
