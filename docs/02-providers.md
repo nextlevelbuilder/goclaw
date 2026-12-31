@@ -100,6 +100,7 @@ Supported price units: input, output, cache read, cache write, reasoning, reques
 | api_route | `https://global.api-route.com/v1` | `gpt-5.4-mini` | API Route branded OpenAI-compatible endpoint |
 | openrouter | `https://openrouter.ai/api/v1` | `anthropic/claude-sonnet-5.5` | Model must contain `/` |
 | requesty | `https://router.requesty.ai/v1` | `openai/gpt-4o-mini` | Requesty router; regional bases such as `https://router.eu.requesty.ai/v1` |
+| quicksilverpro | `https://api.quicksilverpro.io/v1` | `deepseek-v4.1-flash-1214` | QuickSilver Pro multi-model API |
 | groq | `https://api.groq.com/openai/v1` | `llama-3.3-70b-versatile` | |
 | deepseek | `https://api.deepseek.com/v1` | `deepseek-chat` | |
 | gemini | `https://generativelanguage.googleapis.com/v1beta/openai` | `gemini-3.6-flash` | Skips empty content fields |
@@ -152,6 +153,27 @@ Set `GOCLAW_REQUESTY_API_KEY` in the environment (keys are created at https://ap
     defaults: {
       provider: "requesty",
       model: "openai/gpt-4o-mini"
+    }
+  }
+}
+```
+
+### QuickSilver Pro setup
+
+Set `GOCLAW_QUICKSILVERPRO_API_KEY` in the environment (keys are created at https://quicksilverpro.io/dashboard/), or add the key through the setup wizard. Models use the bare ids returned by the provider models list, such as `deepseek-v4.1-flash-1214`. The base URL and model below are defaults and can be overridden:
+
+```json5
+{
+  providers: {
+    quicksilverpro: {
+      api_key: "your-quicksilverpro-key",
+      api_base: "https://api.quicksilverpro.io/v1"
+    }
+  },
+  agents: {
+    defaults: {
+      provider: "quicksilverpro",
+      model: "deepseek-v4.1-flash-1214"
     }
   }
 }
