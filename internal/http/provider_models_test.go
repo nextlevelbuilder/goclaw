@@ -479,6 +479,12 @@ func TestOpenAIModelsAPIBaseDefaultsRequesty(t *testing.T) {
 	}
 }
 
+func TestOpenAIModelsAPIBaseDefaultsQuickSilverPro(t *testing.T) {
+	if got := openAIModelsAPIBase(store.ProviderQuickSilverPro, ""); got != store.QuickSilverProDefaultAPIBase {
+		t.Fatalf("QuickSilver Pro default api base = %q, want %q", got, store.QuickSilverProDefaultAPIBase)
+	}
+}
+
 func TestProvidersHandlerListProviderModelsAIMLAPIUsesCuratedCatalog(t *testing.T) {
 	token := setupProvidersAdminToken(t)
 	providerStore := newMockProviderStore()

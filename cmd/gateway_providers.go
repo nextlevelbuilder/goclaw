@@ -76,6 +76,17 @@ func registerProviders(registry *providers.Registry, cfg *config.Config, modelRe
 		slog.Info("registered provider", "name", "requesty")
 	}
 
+	if cfg.Providers.QuickSilverPro.APIKey != "" {
+		base := cfg.Providers.QuickSilverPro.APIBase
+		if base == "" {
+			base = store.QuickSilverProDefaultAPIBase
+		}
+		prov := providers.NewOpenAIProvider("quicksilverpro", cfg.Providers.QuickSilverPro.APIKey, base, store.QuickSilverProDefaultModel)
+		prov.WithProviderType(store.ProviderQuickSilverPro)
+		registry.Register(prov)
+		slog.Info("registered provider", "name", "quicksilverpro")
+	}
+
 	if cfg.Providers.OpenRouter.APIKey != "" {
 		orProv := providers.NewOpenAIProvider("openrouter", cfg.Providers.OpenRouter.APIKey, "https://openrouter.ai/api/v1", "anthropic/claude-sonnet-5.5")
 		orProv.WithSiteInfo("https://goclaw.sh", "GoClaw")
@@ -516,6 +527,11 @@ func openAIProviderDefaults(providerType, apiBase string) (string, string) {
 			apiBase = store.RequestyDefaultAPIBase
 		}
 		return apiBase, store.RequestyDefaultModel
+	case store.ProviderQuickSilverPro:
+		if apiBase == "" {
+			apiBase = store.QuickSilverProDefaultAPIBase
+		}
+		return apiBase, store.QuickSilverProDefaultModel
 	default:
 		return apiBase, ""
 	}

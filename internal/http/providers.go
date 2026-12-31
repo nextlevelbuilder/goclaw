@@ -417,6 +417,11 @@ func openAIProviderDefaults(providerType, apiBase string) (string, string) {
 			apiBase = store.RequestyDefaultAPIBase
 		}
 		return apiBase, store.RequestyDefaultModel
+	case store.ProviderQuickSilverPro:
+		if apiBase == "" {
+			apiBase = store.QuickSilverProDefaultAPIBase
+		}
+		return apiBase, store.QuickSilverProDefaultModel
 	default:
 		return apiBase, ""
 	}
