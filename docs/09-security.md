@@ -201,7 +201,7 @@ GoClaw runs in a non-root container with three privilege levels:
 | Config | Purpose |
 |--------|---------|
 | `cap_drop: ALL` | Remove all Linux capabilities |
-| `cap_add: [SETUID, SETGID, CHOWN, DAC_OVERRIDE]` | Minimum required for su-exec and pkg-helper socket |
+| `cap_add: [SETUID, SETGID, CHOWN, KILL]` | Minimum required for su-exec, pkg-helper socket, and forwarding stop signals to goclaw |
 | `security_opt: no-new-privileges:true` | Prevent privilege escalation |
 | `tmpfs: /tmp` | Writable /tmp (256MB, noexec, nosuid) |
 
